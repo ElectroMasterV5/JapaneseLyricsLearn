@@ -106,6 +106,7 @@ export interface ReaderSettings {
   lyricColor: typeof LYRIC_COLORS[number]['id'];
   ktv: boolean;
   showFurigana: boolean;
+  colorReadings: boolean;
   showTranslation: boolean;
   showRomaji: boolean;
   fontSize: number; // 15 - 28

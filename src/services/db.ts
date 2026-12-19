@@ -8,6 +8,7 @@ import type {
 } from '../types/models';
 import type { LocalSongFingerprintRecord } from '../utils/acousticEngine';
 import { reapplyCustomReadings } from '../utils/furiganaEngine';
+import { collectReadingChars } from './kanjiDictionary';
 
 const DB_NAME = 'kanalyric_offline_db';
 const DB_VERSION = 3;
@@ -23,6 +24,7 @@ export const DEFAULT_READER_SETTINGS: ReaderSettings = {
   ktv: false,
   lyricColor: 'mint',
   showFurigana: true,
+  colorReadings: false,
   showTranslation: true,
   showRomaji: false,
   fontSize: 19,
@@ -275,6 +277,23 @@ export async function getFingerprintedSongMidSet(): Promise<Set<string>> {
 }
 
 // ==================== Offline Cached Lyrics ====================
+
+export async function getOfflineReadingChars(signal: AbortSignal) {
+  const db = await openDb();
+  const chars = new Set<string>();
+  return new Promise<Set<string>>((resolve, reject) => {
+    const tx = db.transaction(STORE_LYRICS, 'readonly');
+    const request = tx.objectStore(STORE_LYRICS).openCursor();
+    request.onsuccess = () => {
+      const cursor = request.result;
+      if (!cursor || signal.aborted) return;
+      collectReadingChars((cursor.value as CachedLyricRecord).lines, chars);
+      cursor.continue();
+    };
+    tx.oncomplete = () => resolve(chars);
+    tx.onabort = () => reject(tx.error);
+  });
+}
 
 export async function getCachedSongMidSet(): Promise<Set<string>> {
   const db = await openDb();

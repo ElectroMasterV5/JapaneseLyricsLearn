@@ -1,3 +1,4 @@
+import { useReadingColors } from './useReadingColors';
 import {
   ArrowLeft,
   AudioWaveform,
@@ -387,6 +388,10 @@ export const LyricReaderView: React.FC<Props> = ({
   const { activeVisiblePos, lineProgress } = lyricPosition(visibleLines, currentMs, totalDurationMs);
   const currentLine = visibleLines[activeVisiblePos];
   const { ktv } = settings;
+  const readingInfo = useReadingColors(record.lines, settings.colorReadings && settings.showFurigana);
+  const readingClass = settings.theme === 'dark'
+    ? { on: 'text-sky-300', kun: 'text-emerald-300', special: 'text-purple-300', unknown: 'text-slate-300' }
+    : { on: 'text-blue-700', kun: 'text-emerald-700', special: 'text-purple-700', unknown: 'text-slate-600' };
   const palette = LYRIC_COLORS.find(c => c.id === settings.lyricColor) ?? LYRIC_COLORS[0];
   const tone = settings.theme === 'dark' ? 'dark' : 'light';
   const color = palette[tone];
@@ -669,6 +674,29 @@ export const LyricReaderView: React.FC<Props> = ({
           {/* Expandable Typography & Local Fingerprint Deployment Drawer */}
           {showStyleDrawer && (
             <div className={`mt-2.5 rounded-2xl border p-3.5 space-y-3 text-xs ${themeClasses.cardBg}`}>
+              <div className="flex items-center justify-between">
+                <label className="flex items-center gap-2 cursor-pointer font-medium">
+                  <input type="checkbox" className="accent-emerald-500"
+                    checked={settings.colorReadings}
+                    onChange={e => onUpdateSettings({
+                      ...settings, colorReadings: e.target.checked,
+                      showFurigana: e.target.checked || settings.showFurigana,
+                    })} />
+                  音训读标色
+                </label>
+                <div className="flex gap-2 font-medium">
+                  <span className={readingClass.on}>音读</span>
+                  <span className={readingClass.kun}>训读</span>
+                  <span className={readingClass.special}>特殊</span>
+                  <span className={readingClass.unknown}>未确定</span>
+                </div>
+              </div>
+              <p className={themeClasses.subText}>
+                {settings.colorReadings && !settings.showFurigana ? '显示假名后恢复标色' :
+                  readingInfo?.loading ? `正在查字典 · 剩余 ${readingInfo.missing} 字` :
+                  readingInfo?.missing ? `还有 ${readingInfo.missing} 字未缓存，联网或重新打开时重试` :
+                  '缓存新歌时自动通过 KanjiAPI.dev 查字，开启标色后可离线查看'}
+              </p>
               <div className="flex items-center justify-between">
                 <span className="font-medium">跟唱时间</span>
                 <span>{timedCount ? '逐字时间 · ' + timedCount + ' 句' : '按读音估算'}</span>
@@ -992,8 +1020,10 @@ export const LyricReaderView: React.FC<Props> = ({
                           }`}
                         >
                           {surface}
-                          <rt className={themeClasses.rtText}>
-                            {settings.showFurigana ? tk.reading || '' : ''}
+                          <rt className={settings.colorReadings ? readingClass.unknown : themeClasses.rtText}>
+                            {settings.showFurigana && (readingInfo?.colors.get(tk.id)?.map((part, i) =>
+                              <span key={i} className={readingClass[part.kind]}>{part.text}</span>
+                            ) ?? tk.reading)}
                           </rt>
                         </ruby>
                       );

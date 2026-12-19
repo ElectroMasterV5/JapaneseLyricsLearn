@@ -20,6 +20,8 @@ import {
 } from 'lucide-react';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { cacheFullTrack, identifyOffline, sameRecording } from './services/recognitionCache';
+import { cacheReadingChars } from './services/kanjiDictionary';
+import { enqueueReadings, resumeReadings } from './services/readingQueue';
 import { alignWordTiming } from './utils/wordTiming';
 import { songTiming, importMusic, loadPlaylist, musicLyrics, providers, searchMusic, songProvider, type Provider, type Tokens } from './services/music';
 import { CategoryDetailView } from './components/CategoryDetailView';
@@ -41,6 +43,7 @@ import {
   deleteCustomCategory,
   deletePlaylist,
   getAllCachedLyricsMeta,
+  getOfflineReadingChars,
   getAllCategories,
   getAllPlaylists,
   getCachedLyric,
@@ -111,6 +114,42 @@ export function App() {
   const [topToolTab, setTopToolTab] = useState<TopToolTab>('search');
   const [homeSection, setHomeSection] = useState<HomeSection>('categories');
   const [offlineSearch, setOfflineSearch] = useState('');
+  const dictionaryJob = useRef<AbortController | null>(null);
+  const [dictionaryStatus, setDictionaryStatus] = useState({ running: false, message: '', percent: 0 });
+
+  async function fillOfflineDictionary() {
+    if (dictionaryJob.current) {
+      dictionaryJob.current.abort();
+      setDictionaryStatus(s => ({ ...s, message: '正在停止，已保存的字典会保留…' }));
+      return;
+    }
+    const job = new AbortController();
+    dictionaryJob.current = job;
+    setDictionaryStatus({ running: true, message: '正在扫描全部离线歌词…', percent: 0 });
+    let message = '已停止扫描';
+    try {
+      const chars = await getOfflineReadingChars(job.signal);
+      if (job.signal.aborted) return;
+      const result = await cacheReadingChars(chars, job.signal, p => {
+        if (!job.signal.aborted) setDictionaryStatus({
+          running: true,
+          message: `已检查 ${p.checked}/${p.total} 字 · 已缓存 ${p.saved} 字`,
+          percent: p.total ? Math.round(p.checked / p.total * 100) : 0,
+        });
+      });
+      const missing = result.total - result.saved;
+      const reason = result.storageFailed ? '本地保存失败，请检查存储空间' :
+        job.signal.aborted ? '已停止' : !navigator.onLine ? '当前离线' : '部分查询失败';
+      message = !result.total ? '没有需要查字典的注音' :
+        !missing ? `已缓存全部 ${result.total} 字，支持离线标色` :
+        `${reason}，已缓存 ${result.saved} 字，剩余 ${missing} 字可重试`;
+    } catch {
+      message = '补全失败，已保存的字典会保留，请重试';
+    } finally {
+      dictionaryJob.current = null;
+      setDictionaryStatus({ running: false, message, percent: 0 });
+    }
+  }
 
   // Online Search State
   const [provider, setProvider] = useState<Provider>('qq');
@@ -257,6 +296,12 @@ export function App() {
     );
   };
 
+  useEffect(() => {
+    resumeReadings();
+    window.addEventListener('online', resumeReadings);
+    return () => window.removeEventListener('online', resumeReadings);
+  }, []);
+
   // Fetch + annotate + save a single song offline (preserving any previous custom readings)
   const fetchAndCacheSong = useCallback(
     async (song: SongItem, forceOnline = false): Promise<CachedLyricRecord> => {
@@ -294,6 +339,7 @@ export function App() {
       };
 
       await saveCachedLyric(record);
+      enqueueReadings(record.lines);
       return record;
     },
     [auth]
@@ -1577,6 +1623,28 @@ export function App() {
         {/* SECTION 3: All Offline Cached Lyrics */}
         {homeSection === 'offline' && (
           <div className="space-y-3">
+            {(offlineSongsMeta.length > 0 || dictionaryStatus.running) && (
+              <div className="rounded-xl border border-slate-800 bg-slate-900 p-3">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <div className="text-sm font-medium text-slate-100">离线音训读字典</div>
+                    <p role="status" className="mt-1 text-xs text-slate-400">
+                      {dictionaryStatus.running ? dictionaryStatus.message :
+                        dictionaryStatus.message ? '上次检查 · ' + dictionaryStatus.message :
+                        '新歌自动联网查字，旧歌可一键补全'}
+                    </p>
+                  </div>
+                  <button type="button" onClick={fillOfflineDictionary}
+                    className="shrink-0 rounded-lg bg-emerald-500/15 px-3 py-2 text-xs font-medium text-emerald-300">
+                    {dictionaryStatus.running ? '停止' : '补全音训读'}
+                  </button>
+                </div>
+                {dictionaryStatus.running && (
+                  <progress className="mt-2 block h-1 w-full accent-emerald-400"
+                    aria-label="音训读检查进度" value={dictionaryStatus.percent} max={100} />
+                )}
+              </div>
+            )}
             {offlineSongsMeta.length > 0 && (
               <div className="relative">
                 <Search className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
