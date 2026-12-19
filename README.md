@@ -8,7 +8,7 @@
 
 汉字上方看假名，逐句对照中文和罗马音。横过手机，下一句提前出现在屏幕另一侧。
 
-[![下载 APK](https://img.shields.io/badge/下载_APK-v1.8-10b981?style=for-the-badge&logo=android&logoColor=white)](https://github.com/ElectroMasterV5/JapaneseLyricsLearn/releases/download/v1.8/KanaLyric-QQMusic-v1.8.apk)
+[![下载 APK](https://img.shields.io/badge/下载_APK-v1.9-10b981?style=for-the-badge&logo=android&logoColor=white)](https://github.com/ElectroMasterV5/JapaneseLyricsLearn/releases/download/v1.9/KanaLyric-QQMusic-v1.9.apk)
 ![Android 8.0 及以上](https://img.shields.io/badge/Android-8.0%2B-334155?style=for-the-badge)
 [![Android 构建](https://github.com/ElectroMasterV5/JapaneseLyricsLearn/actions/workflows/build-apk.yml/badge.svg)](https://github.com/ElectroMasterV5/JapaneseLyricsLearn/actions/workflows/build-apk.yml)
 
@@ -20,7 +20,13 @@
 
 ## 版本更新
 
-[下载 v1.8 APK](https://github.com/ElectroMasterV5/JapaneseLyricsLearn/releases/download/v1.8/KanaLyric-QQMusic-v1.8.apk) · [查看发布说明](https://github.com/ElectroMasterV5/JapaneseLyricsLearn/releases/tag/v1.8)
+[下载 v1.9 APK](https://github.com/ElectroMasterV5/JapaneseLyricsLearn/releases/download/v1.9/KanaLyric-QQMusic-v1.9.apk) · [查看发布说明](https://github.com/ElectroMasterV5/JapaneseLyricsLearn/releases/tag/v1.9)
+
+### v1.9 · 缓存管理与全局配色
+
+- 在首页右上角点齿轮进入「外观与存储」。可以选择六套配色，也可以自定义主色和背景色。设置自动保存在本机，歌词页仍可单独切换纸张、浅色和跟唱颜色。
+- 查看整曲声纹、逐字时间、音训读字典和离线歌词的数量与估算大小，按类确认清理。逐字时间单独计量，清理歌词时对应的逐字时间会一起移除。
+- 批量清理歌词会跳过手动改音的歌曲，保留歌单与分类。清理声纹会移除自行导入、录制的声纹，建议提前导出备份。
 
 ### v1.8 · 音训读标色与自动缓存
 
@@ -57,7 +63,7 @@ Apple Music 和 Spotify 曲目按歌名、歌手和可用的时长信息匹配 Q
 
 ## 开始跟唱
 
-1. **选一首歌。** [下载 v1.8 安装包](https://github.com/ElectroMasterV5/JapaneseLyricsLearn/releases/download/v1.8/KanaLyric-QQMusic-v1.8.apk) 后，在「搜索歌曲」中选择平台，输入歌名或歌手。要导入整张歌单，请在「歌单链接」中粘贴完整分享网址。
+1. **选一首歌。** [下载 v1.9 安装包](https://github.com/ElectroMasterV5/JapaneseLyricsLearn/releases/download/v1.9/KanaLyric-QQMusic-v1.9.apk) 后，在「搜索歌曲」中选择平台，输入歌名或歌手。要导入整张歌单，请在「歌单链接」中粘贴完整分享网址。
 2. **先读一遍。** 打开「假名注音」「中文译文」或「罗马音」。遇到特殊唱法，点汉字修改读音，可只改一处，也可应用到整首歌。
 3. **跟着音乐唱。** 点歌词页右上角的平台按钮，在对应应用或浏览器中打开歌曲。点歌词左侧的时间戳从某句开始，或在外放音乐时点「听音对轨」。底部按钮可调整跟读速度和前后半秒的偏差。
 4. **切到 KTV。** 两行歌词交替更新，唱完的一行换成下一句。在「Aa / 声纹」里挑选六种跟唱颜色、三种阅读背景，调整字号和行距。横屏时请开启系统自动旋转。
@@ -105,10 +111,10 @@ Apple Music 和 Spotify 曲目按歌名、歌手和可用的时长信息匹配 Q
 <details>
 <summary><b>安装包校验与更新注意事项</b></summary>
 
-[GitHub Releases](https://github.com/ElectroMasterV5/JapaneseLyricsLearn/releases) 提供适用于 Android 8.0 及以上的调试签名 APK。v1.8 与 v1.5、v1.6、v1.7 签名一致，可覆盖安装。v1.8 安装包的 SHA-256 为
+[GitHub Releases](https://github.com/ElectroMasterV5/JapaneseLyricsLearn/releases) 提供适用于 Android 8.0 及以上的调试签名 APK。v1.9 与 v1.5、v1.6、v1.7、v1.8 签名一致，可覆盖安装。v1.9 安装包的 SHA-256 为
 
 ```text
-cfa8a5e4af0c86974c49c14854de05e79a20188a367b89cb08f6bd190fb194b1
+dbee28b71ea324e3eb8cd6abaeea445b1b2846b7a354e9b4906c38e43f71b6ab
 ```
 
 更新前请先备份。自行编译或 GitHub Actions 生成的调试包可能使用不同签名，无法直接覆盖现有安装。请妥善保管备份，其中可能包含歌单、个人改音和声纹数据。

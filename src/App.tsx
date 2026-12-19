@@ -24,6 +24,7 @@ import { cacheReadingChars } from './services/kanjiDictionary';
 import { enqueueReadings, resumeReadings } from './services/readingQueue';
 import { alignWordTiming } from './utils/wordTiming';
 import { songTiming, importMusic, loadPlaylist, musicLyrics, providers, searchMusic, songProvider, type Provider, type Tokens } from './services/music';
+import { AppSettings } from './components/AppSettings';
 import { CategoryDetailView } from './components/CategoryDetailView';
 import { CategoryPickerModal } from './components/CategoryPickerModal';
 import { CookieAuthModal } from './components/CookieAuthModal';
@@ -960,10 +961,10 @@ export function App() {
 
   // 4. Render Home View
   return (
-    <div className="min-h-screen bg-[#0b1117] text-slate-100 flex flex-col">
+    <div className="min-h-screen bg-page text-slate-100 flex flex-col">
       {/* Header */}
       <header
-        className="sticky top-0 z-20 bg-[#0f1720]/95 backdrop-blur-md border-b border-slate-800/80 px-4 pb-3"
+        className="sticky top-0 z-20 bg-panel/95 backdrop-blur-md border-b border-slate-800/80 px-4 pb-3"
         style={{ paddingTop: 'calc(var(--safe-top) + 12px)' }}
       >
         <div className="max-w-3xl mx-auto flex items-center justify-between gap-3">
@@ -1001,7 +1002,7 @@ export function App() {
               className="flex items-center gap-1.5 rounded-full bg-emerald-500 hover:bg-emerald-400 active:scale-95 text-slate-950 font-bold px-3 py-1.5 text-xs shadow-md shadow-emerald-950/50 transition"
             >
               <Mic className="w-3.5 h-3.5" />
-              听歌识曲对轨
+              <span className="max-[349px]:sr-only">听歌识曲<span className="hidden sm:inline">对轨</span></span>
             </button>
 
             <button
@@ -1014,8 +1015,18 @@ export function App() {
               }`}
             >
               <Cookie className="w-3.5 h-3.5" />
-              {auth.cookie ? '已登录' : 'Cookie'}
+              <span className="max-[400px]:sr-only">{auth.cookie ? '已登录' : 'Cookie'}</span>
             </button>
+            <AppSettings
+              locked={dictionaryStatus.running || !!batchProgress || !!loadingSongMid || !!buildingMids.size ||
+                isSyncingPlaylist || isImportingLink || !!importingBriefKey || isBatchCachingCategory || isCachingPickerSong}
+              onClear={async group => {
+                if (group === 'dictionary' || group === 'lyrics') {
+                  setDictionaryStatus({ running: false, message: '', percent: 0 });
+                }
+                if (group === 'lyrics' || group === 'fingerprints') await refreshLocalState();
+              }}
+            />
           </div>
         </div>
       </header>

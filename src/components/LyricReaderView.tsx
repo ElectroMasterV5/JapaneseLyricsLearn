@@ -390,8 +390,8 @@ export const LyricReaderView: React.FC<Props> = ({
   const { ktv } = settings;
   const readingInfo = useReadingColors(record.lines, settings.colorReadings && settings.showFurigana);
   const readingClass = settings.theme === 'dark'
-    ? { on: 'text-sky-300', kun: 'text-emerald-300', special: 'text-purple-300', unknown: 'text-slate-300' }
-    : { on: 'text-blue-700', kun: 'text-emerald-700', special: 'text-purple-700', unknown: 'text-slate-600' };
+    ? { on: 'text-sky-300', kun: 'text-[#6ee7b7]', special: 'text-purple-300', unknown: 'text-slate-300' }
+    : { on: 'text-blue-700', kun: 'text-[#047857]', special: 'text-purple-700', unknown: 'text-slate-600' };
   const palette = LYRIC_COLORS.find(c => c.id === settings.lyricColor) ?? LYRIC_COLORS[0];
   const tone = settings.theme === 'dark' ? 'dark' : 'light';
   const color = palette[tone];
@@ -504,8 +504,8 @@ export const LyricReaderView: React.FC<Props> = ({
       };
     }
     return {
-      pageBg: 'bg-[#0b1117] text-slate-100',
-      headerBg: 'bg-[#0f1720]/95 border-slate-800/90',
+      pageBg: 'bg-page text-slate-100',
+      headerBg: 'bg-panel/95 border-slate-800/90',
       subText: 'text-slate-400',
       rtText: 'text-emerald-300',
       romajiText: 'text-sky-300/80',
@@ -513,7 +513,7 @@ export const LyricReaderView: React.FC<Props> = ({
       cardBg: 'bg-slate-900/90 border-slate-800',
       activeCard:
         'bg-gradient-to-r from-emerald-500/16 via-emerald-500/8 to-transparent border-emerald-400/50 shadow-lg shadow-emerald-950/30',
-      playerBg: 'bg-[#101923]/95 border-slate-800 text-slate-100',
+      playerBg: 'bg-player/95 border-slate-800 text-slate-100',
       metaOpacity: 'opacity-60',
     };
   }, [settings.theme]);

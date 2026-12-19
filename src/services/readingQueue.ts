@@ -4,9 +4,23 @@ import { cacheReadingChars, collectReadingChars } from './kanjiDictionary';
 // Persist only distinct characters, so a playlist can resume after the app closes.
 const key = 'kanalyric_pending_kanji_v1';
 const queued = new Set<string>();
-let running = false;
 let restored = false;
 let retry: ReturnType<typeof setTimeout> | undefined;
+let running: AbortController | undefined;
+
+export function clearReadingQueue() {
+  running?.abort();
+  running = undefined;
+  clearTimeout(retry);
+  queued.clear();
+  restored = true;
+  localStorage.removeItem(key);
+}
+
+export function pendingReadings() {
+  restoreQueue();
+  return [...queued].join('');
+}
 
 function saveQueue() {
   try {
@@ -43,22 +57,24 @@ export function resumeReadings() {
 }
 
 async function drain(allowRetry: boolean) {
-  running = true;
+  const controller = new AbortController();
+  running = controller;
   const attempted = new Set<string>();
   try {
     while (navigator.onLine) {
       const batch = new Set([...queued].filter(char => !attempted.has(char)));
       if (!batch.size) break;
       for (const char of batch) attempted.add(char);
-      const result = await cacheReadingChars(batch, new AbortController().signal, () => {}, char => {
+      const result = await cacheReadingChars(batch, controller.signal, () => {}, char => {
         queued.delete(char);
       });
+      if (controller.signal.aborted) return;
       saveQueue();
       if (result.storageFailed || result.checked < result.total) break;
     }
   } finally {
-    running = false;
-    if (allowRetry && queued.size && navigator.onLine) {
+    if (running === controller) running = undefined;
+    if (!controller.signal.aborted && allowRetry && queued.size && navigator.onLine) {
       retry = setTimeout(() => {
         retry = undefined;
         if (navigator.onLine && queued.size) void drain(false);

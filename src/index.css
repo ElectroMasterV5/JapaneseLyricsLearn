@@ -1,5 +1,11 @@
 @import "tailwindcss";
 
+@theme {
+  --color-page: #0b1117;
+  --color-panel: #0f1720;
+  --color-player: #101923;
+}
+
 :root {
   color-scheme: dark;
   --safe-top: env(safe-area-inset-top, 0px);
@@ -20,8 +26,8 @@ body,
   font-family:
     "PingFang SC", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP",
     "Noto Sans SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
-  background-color: #0b1117;
-  color: #f1f5f9;
+  background-color: var(--color-page);
+  color: var(--color-slate-100);
   overscroll-behavior-y: none;
 }
 
@@ -38,7 +44,7 @@ ruby.furigana-ruby {
 
 ruby.furigana-ruby:hover,
 ruby.furigana-ruby:active {
-  background-color: rgba(16, 185, 129, 0.18);
+  background-color: color-mix(in srgb, var(--color-emerald-500) 18%, transparent);
 }
 
 ruby.furigana-ruby rt {

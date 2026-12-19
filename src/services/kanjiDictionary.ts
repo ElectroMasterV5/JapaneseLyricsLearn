@@ -19,6 +19,7 @@ export interface Readings {
   kun: string[];
 }
 
+let generation = 0;
 const prefix = 'kanalyric_kanji_v1:';
 const memory = new Map<string, Readings>();
 const pending = new Map<string, Promise<Readings | undefined>>();
@@ -57,7 +58,19 @@ function stems(list: string[]) {
   return [...new Set(list.map(s => toHiragana(s.split('.')[0].replaceAll('-', ''))).filter(Boolean))];
 }
 
+export function dictionaryKeys() {
+  return Object.keys(localStorage).filter(key => key.startsWith(prefix));
+}
+
+export function clearDictionary() {
+  generation++;
+  pending.clear();
+  memory.clear();
+  for (const key of dictionaryKeys()) localStorage.removeItem(key);
+}
+
 async function download(char: string) {
+  const start = generation;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 10000);
   try {
@@ -66,7 +79,7 @@ async function download(char: string) {
     });
     if (!response.ok) return;
     const data = await response.json();
-    if (data.kanji !== char || !validList(data.on_readings) || !validList(data.kun_readings)) return;
+    if (start !== generation || data.kanji !== char || !validList(data.on_readings) || !validList(data.kun_readings)) return;
     const entry = { on: stems(data.on_readings), kun: stems(data.kun_readings) };
     memory.set(char, entry);
     persist(char, entry);
@@ -85,7 +98,9 @@ export function lookupKanji(char: string) {
   }
   let request = pending.get(char);
   if (!request) {
-    request = download(char).finally(() => pending.delete(char));
+    request = download(char).finally(() => {
+      if (pending.get(char) === request) pending.delete(char);
+    });
     pending.set(char, request);
   }
   return request;
@@ -102,6 +117,7 @@ export async function cacheReadingChars(
   chars: Set<string>, signal: AbortSignal, report: (progress: DictionaryProgress) => void,
   onSaved?: (char: string) => void
 ) {
+  const start = generation;
   const queue = [...chars].filter(char => {
     if (!storedReadings(char)) return true;
     onSaved?.(char);
@@ -115,6 +131,7 @@ export async function cacheReadingChars(
     if (!navigator.onLine || failures >= 6 || progress.storageFailed) break;
     const batch = queue.slice(i, i + 3);
     const entries = await Promise.all(batch.map(lookupKanji));
+    if (start !== generation) break;
     for (const [index, entry] of entries.entries()) {
       progress.checked++;
       if (!entry) {
