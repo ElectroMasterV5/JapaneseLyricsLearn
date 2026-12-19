@@ -1,0 +1,124 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: dark;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+* {
+  -webkit-tap-highlight-color: transparent;
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+  margin: 0;
+  padding: 0;
+  font-family:
+    "PingFang SC", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP",
+    "Noto Sans SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+  background-color: #0b1117;
+  color: #f1f5f9;
+  overscroll-behavior-y: none;
+}
+
+/* Crisp Japanese Ruby Furigana Typography */
+ruby.furigana-ruby {
+  ruby-align: center;
+  ruby-position: over;
+  margin: 0 0.03em;
+  border-radius: 5px;
+  padding: 1px 2px;
+  transition: background-color 0.15s ease;
+  cursor: pointer;
+}
+
+ruby.furigana-ruby:hover,
+ruby.furigana-ruby:active {
+  background-color: rgba(16, 185, 129, 0.18);
+}
+
+ruby.furigana-ruby rt {
+  font-size: 0.56em;
+  line-height: 1.2;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  user-select: none;
+}
+
+ruby.furigana-ruby.is-custom {
+  border-bottom: 1.5px dashed rgba(245, 158, 11, 0.75);
+}
+
+/* Hide scrollbars cleanly on horizontal pill bars */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+#root, .fixed.inset-0 {
+  padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);
+}
+.reader { height: 100dvh; overflow: hidden; }
+.reader-head { max-height: 65dvh; overflow-y: auto; }
+.ktv-stage {
+  height: 100%;
+  display: grid;
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  padding: 2dvh 4vw;
+  max-width: 1250px;
+  margin: auto;
+}
+.ktv-row {
+  grid-row: 1;
+  grid-column: 1;
+  display: flex;
+  align-items: safe center;
+  overflow: auto;
+  padding-right: 6%;
+  overflow-wrap: anywhere;
+}
+.ktv-right {
+  grid-row: 2;
+  text-align: right;
+  padding: 0 0 0 6%;
+}
+.ktv-row .lyric-text { line-height: 1.85; font-weight: 650; }
+.ktv-row > div > div > div:not(.lyric-text) { line-height: 1.25; }
+@media (orientation: landscape) and (max-height: 540px) {
+  .reader-head > div {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, max(54%, 390px));
+    align-items: center;
+    gap: 8px;
+    padding-bottom: 5px;
+    max-width: none;
+  }
+  .reader-options { margin-top: 0; }
+  .reader-options button { padding-inline: 7px; }
+  .reader-options + div { grid-column: 1 / -1; }
+  .reader-info { display: none; }
+  .reader-player > div { padding-top: 4px; }
+  .reader-player > div > div { margin-bottom: 3px; }
+  .reader-player button { padding-block: 6px; }
+  .ktv-stage { padding-block: 0; }
+  .fixed.inset-0 > div { max-height: 90dvh; overflow-y: auto; }
+}
+@media (max-width: 410px) {
+  .reader-player button { padding-inline: 5px; }
+  .reader-player > div { padding-inline: 6px; }
+}
+@media (orientation: landscape) and (max-height: 540px) and (max-width: 719px) {
+  .reader-head > div { grid-template-columns: minmax(0, 1fr) minmax(0, 54%); }
+  .reader-head > div > div:first-child > button:not(:first-child) { font-size: 0; gap: 0; }
+}
+@media (max-width: 450px) {
+  .reader-options { gap: 4px; }
+  .reader-options button { padding-inline: 6px; }
+}
