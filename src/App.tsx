@@ -20,7 +20,8 @@ import {
 } from 'lucide-react';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { cacheFullTrack, identifyOffline, sameRecording } from './services/recognitionCache';
-import { importMusic, loadPlaylist, musicLyrics, providers, searchMusic, songProvider, type Provider, type Tokens } from './services/music';
+import { alignWordTiming } from './utils/wordTiming';
+import { songTiming, importMusic, loadPlaylist, musicLyrics, providers, searchMusic, songProvider, type Provider, type Tokens } from './services/music';
 import { CategoryDetailView } from './components/CategoryDetailView';
 import { CategoryPickerModal } from './components/CategoryPickerModal';
 import { CookieAuthModal } from './components/CookieAuthModal';
@@ -51,6 +52,7 @@ import {
   renameCustomCategory,
   saveAuthConfig,
   saveCachedLyric,
+  saveLyricTiming,
   savePlaylist,
   saveReaderSettings,
   toggleSongInCustomCategory,
@@ -268,7 +270,7 @@ export function App() {
         return existing;
       }
 
-      const { rawLyric, rawTrans } = await musicLyrics(song, auth);
+      const { rawLyric, rawTrans, wordLyric } = await musicLyrics(song, auth);
       const preservedCustom = existing?.customReadings ?? {};
       const annotated = await buildAnnotatedLyrics(rawLyric, rawTrans, preservedCustom);
 
@@ -284,7 +286,8 @@ export function App() {
         rawLyric,
         rawTrans,
         hasOfficialKana: annotated.hasOfficialKana,
-        lines: annotated.lines,
+        lines: wordLyric ? alignWordTiming(annotated.lines, wordLyric) : annotated.lines,
+        timingChecked: songProvider(song.mid) === 'netease',
         customReadings: preservedCustom,
         cachedAt: existing?.cachedAt ?? now,
         updatedAt: now,
@@ -295,6 +298,29 @@ export function App() {
     },
     [auth]
   );
+
+  // Upgrade cached LRC in place without delaying playback, including pre-1.7 records.
+  useEffect(() => {
+    if (!settings.ktv || !activeLyric || activeLyric.timingChecked || !navigator.onLine) return;
+    let closed = false;
+    const song: SongItem = {
+      mid: activeLyric.songMid, id: activeLyric.songId, name: activeLyric.songName,
+      singer: activeLyric.singer, interval: activeLyric.durationSec,
+      albumName: activeLyric.albumName || '', albumMid: activeLyric.albumMid || '',
+    };
+    songTiming(song).then(raw => {
+      if (closed) return;
+      const upgraded = {
+        ...activeLyric, timingChecked: true,
+        lines: alignWordTiming(activeLyric.lines, raw),
+      };
+      setActiveLyric(current => current === activeLyric ? upgraded : current);
+      saveLyricTiming(upgraded).catch(() => showToast('逐字时间已加载，未能离线保存', 'err'));
+    }).catch(() => {
+      // Keep the line-based estimate and retry when KTV is reopened.
+    });
+    return () => { closed = true; };
+  }, [activeLyric, settings.ktv, showToast]);
 
   // ==================== Ambient Song Recognition + Auto Karaoke Sync ====================
   const [buildingMids, setBuildingMids] = useState<Set<string>>(new Set());

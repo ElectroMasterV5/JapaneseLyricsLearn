@@ -21,7 +21,15 @@ export interface FuriganaToken {
   source: ReadingSource;
 }
 
+export interface WordCue {
+  startMs: number;
+  endMs: number;
+  /** Exclusive Unicode character index in the rendered lyric. */
+  endChar: number;
+}
+
 export interface LyricLineData {
+  wordCues?: WordCue[];
   index: number;
   timeMs: number;
   timeTag: string;
@@ -42,6 +50,7 @@ export interface CachedLyricRecord {
   durationSec?: number;
   rawLyric: string;
   rawTrans: string;
+  timingChecked?: boolean;
   hasOfficialKana: boolean;
   lines: LyricLineData[];
   /** Keyed by either token.id ("L3_T1") or "word:<surface>" */

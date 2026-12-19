@@ -160,7 +160,7 @@ const SIMPLIFIED_TO_SHINJITAI: Record<string, string> = {
   鹳: '鸛', 麦: '麦', 黄: '黄', 龄: '齢',
 };
 
-function normalizeToShinjitai(text: string): string {
+export function normalizeToShinjitai(text: string): string {
   let out = '';
   for (let i = 0; i < text.length; i++) {
     const ch = text[i];

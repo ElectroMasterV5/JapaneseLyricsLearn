@@ -348,6 +348,23 @@ export async function saveCachedLyric(record: CachedLyricRecord): Promise<void> 
   });
 }
 
+// Patch only timing on the latest record, avoiding stale writes after editing or deletion.
+export async function saveLyricTiming(record: CachedLyricRecord) {
+  const db = await openDb();
+  return new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(STORE_LYRICS, 'readwrite');
+    const store = tx.objectStore(STORE_LYRICS);
+    const req = store.get(record.songMid);
+    req.onsuccess = () => {
+      const latest: CachedLyricRecord | undefined = req.result;
+      if (!latest || latest.rawLyric !== record.rawLyric || latest.updatedAt !== record.updatedAt) return;
+      store.put(record);
+    };
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error);
+  });
+}
+
 export async function deleteCachedLyric(songMid: string): Promise<void> {
   const db = await openDb();
   return new Promise((resolve, reject) => {

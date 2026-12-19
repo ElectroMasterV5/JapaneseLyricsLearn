@@ -44,6 +44,7 @@ import {
   matchAgainstLocalFingerprint,
   type LocalSongFingerprintRecord,
 } from '../utils/acousticEngine';
+import { prepareKaraoke } from '../utils/wordTiming';
 import { karaokeRows, lyricPosition } from '../utils/karaoke';
 import { cacheFullTrack, sameRecording, validateFullTrack } from '../services/recognitionCache';
 import { EditReadingModal } from './EditReadingModal';
@@ -204,13 +205,11 @@ export const LyricReaderView: React.FC<Props> = ({
   });
   const isProgrammaticScrollRef = useRef(false);
 
-  const visibleLines = useMemo(
-    () =>
-      settings.hideMetaLines
-        ? record.lines.filter((l) => !l.isMeta)
-        : record.lines,
-    [record.lines, settings.hideMetaLines]
-  );
+  const visibleLines = useMemo(() => {
+    const lines = settings.hideMetaLines ? record.lines.filter(l => !l.isMeta) : record.lines;
+    return prepareKaraoke(lines);
+  }, [record.lines, settings.hideMetaLines]);
+  const timedCount = useMemo(() => visibleLines.filter(l => l.wordCues?.length).length, [visibleLines]);
 
   const totalDurationMs = useMemo(() => {
     const lastLineMs =
@@ -386,6 +385,7 @@ export const LyricReaderView: React.FC<Props> = ({
 
   // Determine currently active line index & intra-line karaoke sweep progress (0..1)
   const { activeVisiblePos, lineProgress } = lyricPosition(visibleLines, currentMs, totalDurationMs);
+  const currentLine = visibleLines[activeVisiblePos];
   const { ktv } = settings;
   const palette = LYRIC_COLORS.find(c => c.id === settings.lyricColor) ?? LYRIC_COLORS[0];
   const tone = settings.theme === 'dark' ? 'dark' : 'light';
@@ -669,6 +669,11 @@ export const LyricReaderView: React.FC<Props> = ({
           {/* Expandable Typography & Local Fingerprint Deployment Drawer */}
           {showStyleDrawer && (
             <div className={`mt-2.5 rounded-2xl border p-3.5 space-y-3 text-xs ${themeClasses.cardBg}`}>
+              <div className="flex items-center justify-between">
+                <span className="font-medium">跟唱时间</span>
+                <span>{timedCount ? '逐字时间 · ' + timedCount + ' 句' : '按读音估算'}</span>
+              </div>
+              <p className={themeClasses.subText}>优先使用网易云逐字时间，未匹配的句子按读音和标点估算。可点「重抓」更新。</p>
               <div className="flex items-center justify-between">
                 <span className="font-medium">歌词字号 ({settings.fontSize}px)</span>
                 <div className="flex items-center gap-2">
@@ -1058,6 +1063,11 @@ export const LyricReaderView: React.FC<Props> = ({
         <div className="max-w-3xl mx-auto px-3.5 pt-2.5 space-y-2">
           {/* Timeline Scrubber */}
           <div className="flex items-center gap-2.5 text-[11px] font-mono">
+            {ktv && (
+              <span className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium ${currentLine?.wordCues ? 'bg-emerald-500/15' : 'bg-current/10'}`}>
+                {currentLine ? currentLine.wordCues ? '逐字' : '估算' : '前奏'}
+              </span>
+            )}
             <span className="w-10 text-right opacity-80">{formatMs(currentMs)}</span>
             <input
               type="range"
@@ -1065,7 +1075,7 @@ export const LyricReaderView: React.FC<Props> = ({
               max={Math.round(totalDurationMs)}
               value={Math.round(currentMs)}
               onChange={(e) => seekToMs(Number(e.target.value))}
-              className="flex-1 h-1.5 accent-emerald-500 cursor-pointer"
+              className="min-w-0 flex-1 h-1.5 accent-emerald-500 cursor-pointer"
             />
             <span className="w-10 opacity-60">{formatMs(totalDurationMs)}</span>
           </div>

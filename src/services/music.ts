@@ -1,3 +1,4 @@
+import { normalizeToShinjitai } from '../utils/furiganaEngine';
 import type { AuthConfig, PlaylistRecord, SongItem } from '../types/models';
 import { launchExternalSong, launchQQMusicSong, proxyHttpRequest } from './nativeBridge';
 import { fetchQQPlaylist, fetchQQSongLyrics, resolvePlaylistDisstid, searchQQSongs } from './qqmusic';
@@ -200,7 +201,7 @@ export async function loadPlaylist(id: string, tokens: Tokens): Promise<Playlist
 }
 
 export function matchRecording(song: SongItem, candidates: SongItem[]) {
-  const norm = (s: string) => s.normalize('NFKC').toLowerCase().replace(/[\s・·]/g, '');
+  const norm = (s: string) => normalizeToShinjitai(s.normalize('NFKC')).toLowerCase().replace(/[\s・·]/g, '');
   const artists = song.singer.split(' / ').map(norm).filter(Boolean);
   const variant = (s: string) => /\b(live|cover|remix|instrumental|karaoke|acoustic|edit)\b|现场|伴奏|翻唱/i.test(s);
   return candidates.find(c => (norm(c.name) === norm(song.name) ||
@@ -209,15 +210,39 @@ export function matchRecording(song: SongItem, candidates: SongItem[]) {
     (!song.interval || !c.interval || Math.abs(song.interval - c.interval) <= 5));
 }
 
-export async function musicLyrics(song: SongItem, auth: AuthConfig) {
+const timedLyricUrl = (id: number) => `${net}/song/lyric?id=${id}&lv=-1&tv=-1&yv=-1`;
+
+// Request timing only for the same recording. Text alignment is checked separately.
+export async function songTiming(song: SongItem): Promise<string> {
+  let id = song.id;
+  if (songProvider(song.mid) !== 'netease') {
+    const version = /\b(live|cover|remix|instrumental|karaoke|acoustic|edit|version)\b|现场|伴奏|翻唱|版/i;
+    const title = version.test(song.name) ? song.name : song.originalName || song.name.replace(/\s+[(（][^()（）]+[)）]$/, '');
+    const artist = song.singer.split(' / ')[0].replace(/\s+[(（][^()（）]+[)）]$/, '');
+    if (!artist || !title) return '';
+    const results = await searchMusic('netease', title + ' ' + artist, 1,
+      { cookie: '', uin: '' }, { apple: '', spotify: '' });
+    const candidate = matchRecording({ ...song, name: title, singer: artist }, results.songs);
+    if (!candidate) return '';
+    id = candidate.id;
+  }
+  return (await get(timedLyricUrl(id))).yrc?.lyric || '';
+}
+
+export async function musicLyrics(song: SongItem, auth: AuthConfig): Promise<{
+  rawLyric: string; rawTrans: string; wordLyric?: string;
+}> {
   const source = songProvider(song.mid);
   if (source === 'qq') return fetchQQSongLyrics(song, auth);
   // A manual oEmbed choice keeps both the Spotify link and the selected QQ lyric ID.
   const chosen = song.mid.match(/^spotify:[a-zA-Z0-9]{22}:qq:([a-zA-Z0-9_]+)$/);
   if (chosen) return fetchQQSongLyrics({ mid: chosen[1], id: song.id }, auth);
   if (source === 'netease') {
-    const data = await get(`${net}/song/lyric?id=${song.id}&lv=-1&tv=-1`);
-    if (data.lrc?.lyric?.trim()) return { rawLyric: data.lrc.lyric, rawTrans: data.tlyric?.lyric || '' };
+    const data = await get(timedLyricUrl(song.id));
+    if (data.lrc?.lyric?.trim()) return {
+      rawLyric: data.lrc.lyric, rawTrans: data.tlyric?.lyric || '',
+      ...(data.yrc?.lyric ? { wordLyric: data.yrc.lyric } : {}),
+    };
   }
   const query = song.name + ' ' + song.singer.split(' / ')[0];
   const match = matchRecording(song, (await searchQQSongs(query, 1, 10, auth)).songs);
