@@ -4,10 +4,9 @@
     <stop offset="1" stop-color="#12c7aa"/>
   </linearGradient>
   <rect width="100" height="100" rx="26" fill="url(#mint)"/>
-  <g fill="none" stroke="#082837" stroke-width="8.5" stroke-linecap="round">
-    <path d="M24 33 Q40 34 56 30"/>
-    <path d="M42 21 C38 39 36 58 45 74"/>
-    <path d="M58 42 C54 60 36 78 26 74 C16 70 22 53 40 48 C76 38 89 70 60 80"/>
+  <g fill="none" stroke="#082837" stroke-width="11" stroke-linecap="round">
+    <path d="M34 17 Q43 21 55 22"/>
+    <path d="M23 48 C41 42 64 36 68 53 C72 68 53 79 38 83"/>
   </g>
-  <path fill="#fff" d="M72 12 Q79 18 85 19 Q90 26 85 31 Q83 26 78 25 V34 C78 43 64 44 64 37 Q64 31 72 31Z"/>
+  <path fill="#fff" d="M75 10 Q82 16 87 17 Q92 24 87 29 Q85 24 81 23 V31 C81 40 67 41 67 34 Q67 28 75 28Z"/>
 </svg>

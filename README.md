@@ -8,7 +8,7 @@
 
 汉字上方看假名，逐句对照中文和罗马音。横过手机，下一句提前出现在屏幕另一侧。
 
-[![下载 APK](https://img.shields.io/badge/下载_APK-v1.4-10b981?style=for-the-badge&logo=android&logoColor=white)](https://github.com/ElectroMasterV5/JapaneseLyricsLearn/releases/download/v1.4/KanaLyric-QQMusic-v1.4.apk)
+[![下载 APK](https://img.shields.io/badge/下载_APK-v1.5-10b981?style=for-the-badge&logo=android&logoColor=white)](https://github.com/ElectroMasterV5/JapaneseLyricsLearn/releases/download/v1.5/KanaLyric-QQMusic-v1.5.apk)
 ![Android 8.0 及以上](https://img.shields.io/badge/Android-8.0%2B-334155?style=for-the-badge)
 [![Android 构建](https://github.com/ElectroMasterV5/JapaneseLyricsLearn/actions/workflows/build-apk.yml/badge.svg)](https://github.com/ElectroMasterV5/JapaneseLyricsLearn/actions/workflows/build-apk.yml)
 
@@ -20,7 +20,7 @@
 
 ## 平台支持
 
-**[v1.4 更新说明](https://github.com/ElectroMasterV5/JapaneseLyricsLearn/releases/tag/v1.4)** · 新版图标把平假名「あ」和音符放在薄荷绿底上。桌面、启动画面和应用标题栏都换上了这个图标。
+**[v1.5 更新说明](https://github.com/ElectroMasterV5/JapaneseLyricsLearn/releases/tag/v1.5)** · 新版图标取「うた」（歌）的第一个假名「う」，配上白色音符和薄荷绿背景。桌面、启动画面和应用标题栏都换上了这个图标。
 
 | 平台 | 搜索与单曲 | 歌单导入与同步 |
 | --- | --- | --- |
@@ -37,7 +37,7 @@ Apple Music 和 Spotify 曲目按歌名、歌手和可用的时长信息匹配 Q
 
 ## 开始跟唱
 
-1. **选一首歌。** [下载 v1.4 安装包](https://github.com/ElectroMasterV5/JapaneseLyricsLearn/releases/download/v1.4/KanaLyric-QQMusic-v1.4.apk) 后，在「搜索歌曲」中选择平台，输入歌名或歌手。要导入整张歌单，请在「歌单链接」中粘贴完整分享网址。
+1. **选一首歌。** [下载 v1.5 安装包](https://github.com/ElectroMasterV5/JapaneseLyricsLearn/releases/download/v1.5/KanaLyric-QQMusic-v1.5.apk) 后，在「搜索歌曲」中选择平台，输入歌名或歌手。要导入整张歌单，请在「歌单链接」中粘贴完整分享网址。
 2. **先读一遍。** 打开「假名注音」「中文译文」或「罗马音」。遇到特殊唱法，点汉字修改读音，可只改一处，也可应用到整首歌。
 3. **跟着音乐唱。** 点歌词页右上角的平台按钮，在对应应用或浏览器中打开歌曲。点歌词左侧的时间戳从某句开始，或在外放音乐时点「听音对轨」。底部按钮可调整跟读速度和前后半秒的偏差。
 4. **切到 KTV。** 两行歌词交替更新，唱完的一行换成下一句。在「Aa / 声纹」里挑选六种跟唱颜色、三种阅读背景，调整字号和行距。横屏时请开启系统自动旋转。
@@ -78,10 +78,10 @@ Apple Music 和 Spotify 曲目按歌名、歌手和可用的时长信息匹配 Q
 <details>
 <summary><b>安装包校验与更新注意事项</b></summary>
 
-[GitHub Releases](https://github.com/ElectroMasterV5/JapaneseLyricsLearn/releases) 提供适用于 Android 8.0 及以上的调试签名 APK。v1.4 与 v1.3 签名一致，可覆盖安装。v1.4 安装包的 SHA-256 为
+[GitHub Releases](https://github.com/ElectroMasterV5/JapaneseLyricsLearn/releases) 提供适用于 Android 8.0 及以上的调试签名 APK。v1.5 与 v1.3、v1.4 签名一致，可覆盖安装。v1.5 安装包的 SHA-256 为
 
 ```text
-41d6cbcd90e9a318ea8b85b0f8e1b754df251222706b25e634f09b89e65b0860
+79c4e6fa180b49ea3a3abfbabe2559c23491b45aa99b5ac148a35b048edbf6f9
 ```
 
 更新前请先备份。自行编译或 GitHub Actions 生成的调试包可能使用不同签名，无法直接覆盖现有安装。请妥善保管备份，其中可能包含歌单、个人改音和声纹数据。
