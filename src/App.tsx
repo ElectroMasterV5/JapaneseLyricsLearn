@@ -881,9 +881,7 @@ export function App() {
       >
         <div className="max-w-3xl mx-auto flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-400 to-teal-600 flex items-center justify-center text-slate-950 font-black text-base shadow-md shadow-emerald-950/60 shrink-0">
-              あ
-            </div>
+            <img src="/favicon.svg" alt="" className="w-9 h-9 shrink-0 rounded-[26%] shadow-md shadow-emerald-950/60" />
             <div className="min-w-0">
               <h1 className="text-base font-bold text-white tracking-tight truncate">
                 假名歌词本
