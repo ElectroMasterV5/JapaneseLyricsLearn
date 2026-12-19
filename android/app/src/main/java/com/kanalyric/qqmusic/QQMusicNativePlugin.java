@@ -47,6 +47,7 @@ public class QQMusicNativePlugin extends Plugin {
 
     @PluginMethod
     public void recordMicPcm16k(PluginCall call) {
+        cancelRecordingFlag.set(false);
         if (getPermissionState("microphone") != PermissionState.GRANTED) {
             requestPermissionForAlias("microphone", call, "micPermissionCallback");
             return;
@@ -71,8 +72,8 @@ public class QQMusicNativePlugin extends Plugin {
 
     @SuppressLint("MissingPermission")
     private void startNativeMicCapture(final PluginCall call) {
-        final int durationMs = Math.max(1500, Math.min(10000, call.getInt("durationMs", 4200)));
-        cancelRecordingFlag.set(false);
+        final int limit = call.getBoolean("fullTrack", false) ? 600000 : 10000;
+        final int durationMs = Math.max(1500, Math.min(limit, call.getInt("durationMs", 4200)));
 
         executor.execute(() -> {
             final int sampleRate = 16000;
@@ -86,6 +87,7 @@ public class QQMusicNativePlugin extends Plugin {
                 minBuf = 4096;
             }
             int bufferSize = Math.max(minBuf * 2, 8192);
+            if (cancelRecordingFlag.get()) { call.reject("CANCELLED"); return; }
 
             AudioRecord recorder = null;
             try {
@@ -157,6 +159,11 @@ public class QQMusicNativePlugin extends Plugin {
         final String method = call.getString("method", "GET");
         final JSObject headers = call.getObject("headers", new JSObject());
         final String body = call.getString("body");
+        final boolean audio = call.getBoolean("audio", false);
+        if (audio && !initialUrl.matches("https://music[.]163[.]com/song/media/outer/url[?]id=[0-9]{1,15}[.]mp3")) {
+            call.reject("Invalid audio source");
+            return;
+        }
 
         executor.execute(() -> {
             HttpURLConnection conn = null;
@@ -215,6 +222,13 @@ public class QQMusicNativePlugin extends Plugin {
                             call.reject("Refused authenticated redirect");
                             return;
                         }
+                        if (audio) {
+                            if (!nextUrl.getHost().endsWith(".music.126.net") ||
+                                nextUrl.getUserInfo() != null || nextUrl.getPort() != -1) {
+                                throw new Exception("No public audio available");
+                            }
+                            nextUrl = new URL("https", nextUrl.getHost(), nextUrl.getFile());
+                        }
                         currentUrl = nextUrl.toString();
                         if (status == HttpURLConnection.HTTP_SEE_OTHER || status == HttpURLConnection.HTTP_MOVED_TEMP) {
                             currentMethod = "GET";
@@ -225,6 +239,27 @@ public class QQMusicNativePlugin extends Plugin {
                     break;
                 }
 
+                if (audio) {
+                    final int max = 20 * 1024 * 1024;
+                    if (conn == null || status != 200 || conn.getContentLengthLong() > max ||
+                        conn.getContentType() == null || !conn.getContentType().startsWith("audio/")) {
+                        throw new Exception("No full audio available");
+                    }
+                    try (InputStream in = conn.getInputStream(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+                        byte[] buf = new byte[16384];
+                        int n;
+                        while ((n = in.read(buf)) != -1) {
+                            if (out.size() + n > max) throw new Exception("Audio too large");
+                            out.write(buf, 0, n);
+                        }
+                        JSObject result = new JSObject();
+                        result.put("data", Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP));
+                        result.put("status", status);
+                        result.put("finalUrl", initialUrl);
+                        call.resolve(result);
+                    }
+                    return;
+                }
                 String responseText = "";
                 if (conn != null) {
                     InputStream is = status >= 400 ? conn.getErrorStream() : conn.getInputStream();

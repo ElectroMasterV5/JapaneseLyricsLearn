@@ -19,6 +19,7 @@ import {
   Zap,
 } from 'lucide-react';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { cacheFullTrack, identifyOffline, sameRecording } from './services/recognitionCache';
 import { importMusic, loadPlaylist, musicLyrics, providers, searchMusic, songProvider, type Provider, type Tokens } from './services/music';
 import { CategoryDetailView } from './components/CategoryDetailView';
 import { CategoryPickerModal } from './components/CategoryPickerModal';
@@ -296,53 +297,53 @@ export function App() {
   );
 
   // ==================== Ambient Song Recognition + Auto Karaoke Sync ====================
-  const openRecognizedSongAndSync = useCallback(
-    async (title: string, artist: string, baseOffsetMs: number, anchorPerfMs: number) => {
-      setAmbientListeningState('fetching_lyrics');
-      setAmbientRecognizedInfo(`${title} - ${artist}`);
+  const [buildingMids, setBuildingMids] = useState<Set<string>>(new Set());
 
-      // 1. Check if already cached offline by matching title + artist
-      const normTitle = title.toLowerCase().trim();
-      const normArtist = artist.toLowerCase().trim();
-      const hitOffline = offlineSongsMeta.find(
-        (m) =>
-          m.songName.toLowerCase().includes(normTitle) &&
-          (!normArtist || m.singer.toLowerCase().includes(normArtist))
-      );
+  const buildRecognizedTrack = (song: SongItem, samples: Int16Array, offsetMs: number) => {
+    if (fingerprintedMids.has(song.mid) || buildingMids.has(song.mid)) return;
+    setBuildingMids(prev => new Set(prev).add(song.mid));
+    cacheFullTrack(song, { probe: { samples, offsetMs } }).then(() => {
+      setFingerprintedMids(prev => new Set(prev).add(song.mid));
+      showToast(`「${song.name}」整曲声纹已缓存，可从任意位置离线识别`);
+    }).catch(err => {
+      showToast(`「${song.name}」未缓存整曲声纹：${err instanceof Error ? err.message : '音源不可用'}`, 'err');
+    }).finally(() => setBuildingMids(prev => {
+      const next = new Set(prev);
+      next.delete(song.mid);
+      return next;
+    }));
+  };
 
-      if (hitOffline) {
-        const cached = await getCachedLyric(hitOffline.songMid);
-        if (cached) {
-          const compensated = baseOffsetMs + (performance.now() - anchorPerfMs);
-          setAmbientListeningState('idle');
-          navigateToLyric(cached, compensated);
-          showToast(`🎤 识曲成功「${cached.songName}」，已空降对轨并开始滚动！`);
-          return;
-        }
+  const openRecognizedSongAndSync = async (
+    title: string, artist: string, offsetMs: number, anchor: number, samples: Int16Array
+  ) => {
+    setAmbientListeningState('fetching_lyrics');
+    setAmbientRecognizedInfo(`${title} - ${artist}`);
+    const match = { title, artist, offsetMs };
+    const cached = offlineSongsMeta.find(m => sameRecording(m.songName, m.singer, match));
+    let song: SongItem | undefined;
+    if (cached) {
+      song = { mid: cached.songMid, id: cached.songId, name: cached.songName, singer: cached.singer,
+        albumName: cached.albumName || '', albumMid: cached.albumMid || '', interval: cached.durationSec };
+    } else {
+      song = playlists.flatMap(p => p.songs).find(s => sameRecording(s.name, s.singer, match));
+    }
+    if (!song) {
+      const query = (title + ' ' + artist).trim();
+      for (const source of ['qq', 'netease'] as const) {
+        const results = await searchMusic(source, query, 1, auth, tokens).catch(() => null);
+        song = results?.songs.find(s => sameRecording(s.name, s.singer, match));
+        if (song) break;
       }
-
-      // 2. Search QQ Music online for the recognized Japanese song
-      const query = `${title} ${artist}`.trim();
-      const searchRes = await searchQQSongs(query, 1, 8, auth);
-      let targetSong = searchRes.songs[0];
-      if (!targetSong && artist) {
-        const fallbackRes = await searchQQSongs(title, 1, 5, auth);
-        targetSong = fallbackRes.songs[0];
-      }
-
-      if (!targetSong) {
-        throw new Error(`已识别出「${title} - ${artist}」，但在 QQ 音乐未搜到对应歌词`);
-      }
-
-      const record = await fetchAndCacheSong(targetSong, false);
-      await refreshLocalState();
-      const compensated = baseOffsetMs + (performance.now() - anchorPerfMs);
-      setAmbientListeningState('idle');
-      navigateToLyric(record, compensated);
-      showToast(`🎤 识曲「${record.songName}」对轨完成，已自动开启卡拉OK跟读！`);
-    },
-    [auth, fetchAndCacheSong, offlineSongsMeta, refreshLocalState, showToast]
-  );
+    }
+    if (!song) throw new Error(`已识别「${title} · ${artist}」，未找到匹配曲目`);
+    buildRecognizedTrack(song, samples, offsetMs);
+    const record = await fetchAndCacheSong(song);
+    await refreshLocalState();
+    setAmbientListeningState('idle');
+    navigateToLyric(record, offsetMs + performance.now() - anchor);
+    showToast(`已对轨「${record.songName}」${fingerprintedMids.has(song.mid) ? '' : ' · 正在查找整曲音源'}`);
+  };
 
   const handleStartHomeAmbientRecognize = async () => {
     if (ambientListeningState !== 'idle') {
@@ -356,6 +357,15 @@ export function App() {
     try {
       const { samples16k, recordStartPerfMs } = await captureAmbientMic16k(4200);
       setAmbientListeningState('recognizing');
+      const offline = await identifyOffline(samples16k).catch(() => null);
+      if (offline) {
+        const record = await getCachedLyric(offline.songMid);
+        setAmbientListeningState('idle');
+        if (record) navigateToLyric(record, offline.offsetMs + performance.now() - recordStartPerfMs);
+        showToast(`离线识曲「${offline.songName}」· ${offline.singer}${record ? '，已对轨' : '，尚未缓存歌词'}`);
+        return;
+      }
+      if (!navigator.onLine) throw new Error('当前离线，未匹配到已缓存的整曲声纹');
       const match = await recognizeAmbientSongOnline(samples16k);
       if (!match) {
         setAmbientListeningState('idle');
@@ -367,7 +377,8 @@ export function App() {
         match.title,
         match.artist,
         match.offsetMs,
-        recordStartPerfMs
+        recordStartPerfMs,
+        samples16k
       );
     } catch (err) {
       setAmbientListeningState('idle');
@@ -710,6 +721,7 @@ export function App() {
     return (
       <>
         <LyricReaderView
+          key={activeLyric.songMid}
           record={activeLyric}
           settings={settings}
           isRefreshing={isRefreshingLyric}
@@ -719,11 +731,14 @@ export function App() {
           onOpenSaveCategory={() => setCategoryPickerSong(activeSongItem)}
           onNotify={showToast}
           onFingerprintChanged={refreshLocalState}
-          onSwitchToRecognizedSong={(title, artist, compensatedMs) => {
-            openRecognizedSongAndSync(title, artist, compensatedMs, performance.now()).catch(
-              (err) =>
-                showToast(err instanceof Error ? err.message : '切换识曲歌词失败', 'err')
-            );
+          isBuildingFingerprint={buildingMids.has(activeLyric.songMid)}
+          hasFingerprint={fingerprintedMids.has(activeLyric.songMid)}
+          onRecognized={(samples, offset) => buildRecognizedTrack(activeSongItem, samples, offset)}
+          onSwitchToRecognizedSong={(title, artist, offset, anchor, samples) => {
+            openRecognizedSongAndSync(title, artist, offset, anchor, samples).catch(err => {
+              setAmbientListeningState('idle');
+              showToast(err instanceof Error ? err.message : '切换识曲歌词失败', 'err');
+            });
           }}
           onBack={() => setActiveLyric(null)}
           onCustomReadingChange={async (
@@ -1682,7 +1697,7 @@ export function App() {
               <p className="text-xs text-slate-400 leading-relaxed">
                 {ambientRecognizedInfo
                   ? `已识别：${ambientRecognizedInfo}`
-                  : '请将手机麦克风朝向音响、电脑或耳机外放，无需注册密钥即可自动识曲并空降跟读'}
+                  : '优先离线识别。未命中时联网识曲，自动尝试缓存整曲声纹，仅保留声纹，不保存音频。'}
               </p>
             </div>
 

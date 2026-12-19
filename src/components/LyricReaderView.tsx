@@ -25,6 +25,7 @@ import {
   buildFingerprintFromAudioFile,
   cancelAmbientMicCapture,
   captureAmbientMic16k,
+  fingerprintInBackground,
   recognizeAmbientSongOnline,
 } from '../services/ambientSync';
 import {
@@ -44,6 +45,7 @@ import {
   type LocalSongFingerprintRecord,
 } from '../utils/acousticEngine';
 import { karaokeRows, lyricPosition } from '../utils/karaoke';
+import { cacheFullTrack, sameRecording, validateFullTrack } from '../services/recognitionCache';
 import { EditReadingModal } from './EditReadingModal';
 
 export interface AutoSyncCommand {
@@ -70,8 +72,11 @@ interface Props {
   onSwitchToRecognizedSong?: (
     title: string,
     artist: string,
-    compensatedOffsetMs: number
+    offsetMs: number, anchor: number, samples: Int16Array
   ) => void;
+  isBuildingFingerprint: boolean;
+  hasFingerprint: boolean;
+  onRecognized: (samples: Int16Array, offset: number) => void;
   onFingerprintChanged?: () => void;
   onBack: () => void;
 }
@@ -98,6 +103,7 @@ export const LyricReaderView: React.FC<Props> = ({
   onRemoveOffline,
   onNotify,
   onSwitchToRecognizedSong,
+  isBuildingFingerprint, hasFingerprint, onRecognized,
   onFingerprintChanged,
   onBack,
 }) => {
@@ -114,10 +120,76 @@ export const LyricReaderView: React.FC<Props> = ({
   const audioFileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    getLocalFingerprint(record.songMid)
-      .then((fp) => setLocalFp(fp))
-      .catch(() => setLocalFp(null));
-  }, [record.songMid]);
+    let active = true;
+    getLocalFingerprint(record.songMid).then(fp => {
+      if (active) setLocalFp(fp);
+    }).catch(() => { if (active) setLocalFp(null); });
+    return () => { active = false; };
+  }, [record.songMid, hasFingerprint, isBuildingFingerprint]);
+
+  const [remaining, setRemaining] = useState<number | null>(null);
+  const captureJob = useRef<AbortController | null>(null);
+  useEffect(() => () => { captureJob.current?.abort(); }, [record.songMid]);
+
+  const listenFullTrack = async () => {
+    const duration = record.durationSec;
+    if (!duration || duration <= 30 || duration > 600 || captureJob.current) return;
+    if (!window.confirm('请把歌曲暂停在开头，确认后立即从头外放。将使用麦克风听完整首（' +
+      formatMs(duration * 1000) + '），请保持页面打开，不要暂停或跳转。只在本机生成声纹，不保存或上传原始录音。')) return;
+    const job = new AbortController();
+    captureJob.current = job;
+    const began = performance.now();
+    setRemaining(duration);
+    const timer = window.setInterval(() => {
+      setRemaining(Math.max(1, duration - Math.floor((performance.now() - began) / 1000)));
+    }, 500);
+    const cancel = () => {
+      window.clearInterval(timer);
+      void cancelAmbientMicCapture();
+    };
+    const onHide = () => { if (document.hidden) job.abort(); };
+    job.signal.addEventListener('abort', cancel);
+    document.addEventListener('visibilitychange', onHide);
+    try {
+      const { samples16k } = await captureAmbientMic16k(duration * 1000, job.signal);
+      if (job.signal.aborted) return;
+      window.clearInterval(timer);
+      setRemaining(0);
+      const fp = await fingerprintInBackground({
+        songMid: record.songMid, songName: record.songName, singer: record.singer,
+      }, samples16k);
+      if (job.signal.aborted) return;
+      validateFullTrack(fp, duration);
+      await saveLocalFingerprint(fp);
+      setLocalFp(fp);
+      onFingerprintChanged?.();
+      onNotify('已按整首外放生成本地声纹');
+    } catch (error) {
+      if (!job.signal.aborted) onNotify(error instanceof Error ? error.message : '整曲录制失败', 'err');
+    } finally {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onHide);
+      captureJob.current = null;
+      setRemaining(null);
+    }
+  };
+
+  const handleCacheFullTrack = async () => {
+    setIsExtractingFp(true);
+    try {
+      const full = await cacheFullTrack({
+        mid: record.songMid, id: record.songId, name: record.songName, singer: record.singer,
+        interval: record.durationSec, albumName: record.albumName || '', albumMid: record.albumMid || '',
+      }, { refresh: true });
+      setLocalFp(full);
+      onFingerprintChanged?.();
+      onNotify('已缓存整曲声纹，可从任意位置离线识别');
+    } catch (error) {
+      onNotify(error instanceof Error ? error.message : '无法缓存整曲声纹', 'err');
+    } finally {
+      setIsExtractingFp(false);
+    }
+  };
 
   // ==================== Karaoke Timeline Auto-Scroll State ====================
   const [isPlaying, setIsPlaying] = useState(false);
@@ -240,12 +312,13 @@ export const LyricReaderView: React.FC<Props> = ({
       }
 
       // 2. Online zero-key Shazam acoustic offset match
+      if (!navigator.onLine) throw new Error('当前离线，未匹配到本曲的整曲声纹');
       const onlineRes = await recognizeAmbientSongOnline(samples16k);
       if (!onlineRes) {
         onNotify(
           localFp
             ? '未匹配到当前歌曲声纹，请将手机靠近音源并避开嘈杂人声重试'
-            : '未能识别出环境歌曲，请将手机靠近音响重试（或为本曲部署本地离线声纹）',
+            : '未能识别出环境歌曲，请将手机靠近音响重试',
           'err'
         );
         setSyncStage('idle');
@@ -255,20 +328,13 @@ export const LyricReaderView: React.FC<Props> = ({
       const compensatedMs =
         onlineRes.offsetMs + (performance.now() - recordStartPerfMs);
 
-      // Check if recognized song title roughly matches current open song, or offer/auto-sync
-      const normCur = record.songName.toLowerCase().replace(/\s+/g, '');
-      const normRec = onlineRes.title.toLowerCase().replace(/\s+/g, '');
-      const sameSong =
-        normCur.includes(normRec) ||
-        normRec.includes(normCur) ||
-        record.singer.toLowerCase().includes(onlineRes.artist.toLowerCase());
-
-      if (sameSong || !onSwitchToRecognizedSong) {
+      if (sameRecording(record.songName, record.singer, onlineRes) || !onSwitchToRecognizedSong) {
+        onRecognized(samples16k, onlineRes.offsetMs);
         seekToMs(compensatedMs, true);
         onNotify(`🎤 听音对轨成功 → ${formatMs(compensatedMs)}（${onlineRes.title}）`);
       } else {
         setSyncStage('idle');
-        onSwitchToRecognizedSong(onlineRes.title, onlineRes.artist, compensatedMs);
+        onSwitchToRecognizedSong(onlineRes.title, onlineRes.artist, onlineRes.offsetMs, recordStartPerfMs, samples16k);
         return;
       }
     } catch (err) {
@@ -721,20 +787,20 @@ export const LyricReaderView: React.FC<Props> = ({
                   <div className="flex items-center gap-1.5 font-medium">
                     <AudioWaveform className="w-3.5 h-3.5 text-emerald-400" />
                     <span>
-                      本曲本地离线声纹：
+                      整曲声纹 ·
                       {localFp
-                        ? `已部署 (${localFp.hashCount} 特征点)`
-                        : '未部署（默认走在线声纹对轨）'}
+                        ? `已缓存 (${localFp.hashCount} 特征点)`
+                        : '未缓存'}
                     </span>
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
                     <button
                       type="button"
-                      disabled={isExtractingFp}
-                      onClick={() => audioFileInputRef.current?.click()}
+                      disabled={isExtractingFp || isBuildingFingerprint}
+                      onClick={handleCacheFullTrack}
                       className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500 text-slate-950 font-semibold hover:bg-emerald-400 disabled:opacity-50"
                     >
-                      {isExtractingFp ? (
+                      {isExtractingFp || isBuildingFingerprint ? (
                         <>
                           <Loader2 className="w-3 h-3 animate-spin" />
                           提取中
@@ -742,11 +808,11 @@ export const LyricReaderView: React.FC<Props> = ({
                       ) : (
                         <>
                           <Upload className="w-3 h-3" />
-                          {localFp ? '更新音源' : '导入音频生成声纹'}
+                          {localFp ? '联网更新' : '联网缓存'}
                         </>
                       )}
                     </button>
-                    {localFp && (
+                    {localFp && !isExtractingFp && !isBuildingFingerprint && (
                       <button
                         type="button"
                         onClick={handleRemoveLocalFp}
@@ -759,8 +825,16 @@ export const LyricReaderView: React.FC<Props> = ({
                   </div>
                 </div>
                 <p className={`text-[11px] leading-relaxed ${themeClasses.subText}`}>
-                  选一次本曲 MP3/FLAC/M4A/WAV 文件即可在本地提取约 90KB 频谱指纹（不保存原音频），之后<strong>即使飞行模式断网</strong>，也能录 3.5 秒环境音纯本地比对秒级对轨。
+                  联网识曲后自动查找公开整曲音源，仅保存声纹。没有完整音源时，可从头外放听完整首（需已知时长，限 30 秒以上至 10 分钟）。
                 </p>
+                {record.durationSec && record.durationSec > 30 && record.durationSec <= 600 && (
+                  <button disabled={isExtractingFp || isBuildingFingerprint || syncStage !== 'idle'}
+                    onClick={listenFullTrack} className="mr-3 rounded-lg bg-sky-500/15 px-3 py-2 font-semibold disabled:opacity-50">
+                    听完整首 · {formatMs(record.durationSec * 1000)}
+                  </button>
+                )}
+                <button disabled={isExtractingFp || isBuildingFingerprint} onClick={() => audioFileInputRef.current?.click()}
+                  className="underline opacity-70">可选：使用本地音频</button>
               </div>
 
               <div className="flex items-center justify-between pt-2 border-t border-current/10">
@@ -817,16 +891,16 @@ export const LyricReaderView: React.FC<Props> = ({
             {localFp ? (
               <span className="inline-flex items-center gap-0.5 rounded-full bg-amber-500/15 border border-amber-500/40 px-2 py-0.5 text-[10px] font-semibold text-amber-400">
                 <Zap className="w-2.5 h-2.5" />
-                本地离线声纹已就绪
+                整曲声纹已缓存
               </span>
             ) : (
               <button
                 type="button"
-                disabled={isExtractingFp}
-                onClick={() => audioFileInputRef.current?.click()}
+                disabled={isExtractingFp || isBuildingFingerprint}
+                onClick={handleCacheFullTrack}
                 className="underline decoration-dotted text-emerald-400 hover:text-emerald-300"
               >
-                {isExtractingFp ? '正在提取本地声纹...' : '+导入音频部署离线声纹'}
+                {isExtractingFp || isBuildingFingerprint ? '正在缓存整曲声纹…' : '联网缓存整曲声纹'}
               </button>
             )}
           </div>
@@ -1122,6 +1196,17 @@ export const LyricReaderView: React.FC<Props> = ({
           </div>
         </div>
       </div>
+
+      {remaining !== null && (
+        <div role="dialog" aria-modal="true" className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-6">
+          <div className="w-full max-w-sm rounded-2xl bg-slate-900 p-5 text-center text-white space-y-3">
+            <Mic className="mx-auto text-rose-400" />
+            <p className="font-bold">{remaining ? '正在听完整首 · ' + formatMs(remaining * 1000) : '正在本机生成整曲声纹…'}</p>
+            <p className="text-xs text-slate-300">{record.songName} · 请保持前台，切换应用将取消</p>
+            <button className="rounded-xl bg-slate-700 px-5 py-2 text-sm" onClick={() => captureJob.current?.abort()}>取消，不保存</button>
+          </div>
+        </div>
+      )}
 
       {/* Tap-to-Edit Ateji Modal */}
       {editingTarget && (

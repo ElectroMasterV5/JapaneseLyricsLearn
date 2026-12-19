@@ -483,6 +483,24 @@ export function createLocalSongFingerprint(
   };
 }
 
+/** Build the query once, even when scanning a large offline library. */
+export function prepareMicQuery(samples: Int16Array) {
+  const { peaks } = extractSpectrogramPeaks(samples, 10);
+  const { hashes, timesMs } = buildConstellationHashes(peaks);
+  const index = new Map<number, number[]>();
+  for (let i = 0; i < hashes.length; i++) {
+    const hash = hashes[i];
+    const dt = hash & 0x1ff;
+    for (let d = -1; d <= 1; d++) {
+      if (dt + d < 0 || dt + d > 0x1ff) continue;
+      const times = index.get(hash + d);
+      if (times) times.push(timesMs[i]);
+      else index.set(hash + d, [timesMs[i]]);
+    }
+  }
+  return index;
+}
+
 /**
  * Match a 3.5-4.5s microphone 16kHz PCM recording against a single song's stored local fingerprint
  * completely OFFLINE using Time-Coherency Offset Histogram Voting (< 15ms runtime!).
@@ -491,54 +509,27 @@ export function matchAgainstLocalFingerprint(
   stored: LocalSongFingerprintRecord,
   micQueryS16Mono16k: Int16Array
 ): LocalMatchResult {
-  const hBytes = base64ToUint8(stored.hashesB64);
-  const tBytes = base64ToUint8(stored.timesMsB64);
-  const refHashes = new Uint32Array(
-    hBytes.buffer.slice(hBytes.byteOffset, hBytes.byteOffset + hBytes.byteLength)
-  );
-  const refTimesMs = new Uint32Array(
-    tBytes.buffer.slice(tBytes.byteOffset, tBytes.byteOffset + tBytes.byteLength)
-  );
+  return matchPreparedQuery(stored, prepareMicQuery(micQueryS16Mono16k));
+}
 
-  // Build hash -> reference timestamps lookup
-  const refIndex = new Map<number, number[]>();
-  for (let i = 0; i < refHashes.length; i++) {
-    const h = refHashes[i];
-    const list = refIndex.get(h);
-    if (list) {
-      list.push(refTimesMs[i]);
-    } else {
-      refIndex.set(h, [refTimesMs[i]]);
-    }
-  }
-
-  const { peaks: queryPeaks } = extractSpectrogramPeaks(micQueryS16Mono16k, 10);
-  const { hashes: qHashes, timesMs: qTimesMs } = buildConstellationHashes(queryPeaks);
-
-  // 40ms histogram bins for (t_ref - t_query)
+export function matchPreparedQuery(
+  stored: LocalSongFingerprintRecord,
+  query: ReturnType<typeof prepareMicQuery>
+): LocalMatchResult {
+  const hashes = new Uint32Array(base64ToUint8(stored.hashesB64).buffer);
+  const times = new Uint32Array(base64ToUint8(stored.timesMsB64).buffer);
   const BIN_WIDTH_MS = 40;
   const binVotes = new Map<number, number>();
   const rawDeltas: { bin: number; deltaMs: number }[] = [];
-
-  for (let qi = 0; qi < qHashes.length; qi++) {
-    const qh = qHashes[qi];
-    const baseUpper = qh & ~0x1ff;
-    const dtQ = qh & 0x1ff;
-    const qt = qTimesMs[qi];
-
-    // Probe dtQ and dtQ ± 1 to tolerate sub-frame phase shift between speaker & microphone
-    for (let d = -1; d <= 1; d++) {
-      const candDt = dtQ + d;
-      if (candDt < 0 || candDt > 0x1ff) continue;
-      const hits = refIndex.get((baseUpper | candDt) >>> 0);
-      if (!hits) continue;
-      for (let hi = 0; hi < hits.length; hi++) {
-        const deltaMs = hits[hi] - qt;
-        if (deltaMs < -1500) continue;
-        const bin = Math.round(deltaMs / BIN_WIDTH_MS);
-        binVotes.set(bin, (binVotes.get(bin) ?? 0) + 1);
-        rawDeltas.push({ bin, deltaMs });
-      }
+  for (let i = 0; i < hashes.length; i++) {
+    const hits = query.get(hashes[i]);
+    if (!hits) continue;
+    for (const qt of hits) {
+      const deltaMs = times[i] - qt;
+      if (deltaMs < -1500) continue;
+      const bin = Math.round(deltaMs / BIN_WIDTH_MS);
+      binVotes.set(bin, (binVotes.get(bin) ?? 0) + 1);
+      rawDeltas.push({ bin, deltaMs });
     }
   }
 

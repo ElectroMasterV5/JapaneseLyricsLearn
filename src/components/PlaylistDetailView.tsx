@@ -1,3 +1,4 @@
+import { cacheFullTrack } from '../services/recognitionCache';
 import { FingerprintImport } from "./FingerprintImport";
 import {
   AudioWaveform,
@@ -59,16 +60,39 @@ export const PlaylistDetailView: React.FC<Props> = ({
   onBack,
 }) => {
   const picker = React.useRef<HTMLInputElement>(null);
-  const [target, setTarget] = useState<SongItem | null>(null);
+  const job = React.useRef<AbortController | null>(null);
+  const [progress, setProgress] = useState('');
+  const [summary, setSummary] = useState('');
+  React.useEffect(() => () => job.current?.abort(), []);
+  async function cacheOnline(queue: SongItem[], refresh = false) {
+    if (job.current) return;
+    const controller = new AbortController();
+    job.current = controller;
+    setSummary('');
+    let saved = 0;
+    let failed = 0;
+    let reason = '';
+    for (const [index, song] of queue.entries()) {
+      if (controller.signal.aborted) break;
+      setProgress(`${index + 1}/${queue.length} · ${song.name}`);
+      try {
+        await cacheFullTrack(song, { refresh, signal: controller.signal });
+        saved++;
+        onFingerprintSaved(song.mid);
+      } catch (error) {
+        if (controller.signal.aborted) break;
+        failed++;
+        reason = error instanceof Error ? error.message : '整曲缓存失败';
+      }
+    }
+    job.current = null;
+    setProgress('');
+    setSummary(queue.length === 1 && failed ? reason :
+      `${controller.signal.aborted ? '已停止 · ' : ''}已缓存 ${saved} 首 · 失败 ${failed} 首`);
+  }
   const [files, setFiles] = useState<File[]>([]);
   const songs = useMemo(() => Array.from(new Map(playlist.songs.map(s => [s.mid, s])).values()), [playlist.songs]);
-  function pick(song: SongItem | null) {
-    setTarget(song);
-    if (picker.current) {
-      picker.current.multiple = !song;
-      picker.current.click();
-    }
-  }
+  const missing = songs.filter(s => !fingerprintedMids.has(s.mid));
   const [query, setQuery] = useState('');
   const [onlyCached, setOnlyCached] = useState(false);
 
@@ -226,18 +250,25 @@ export const PlaylistDetailView: React.FC<Props> = ({
               </button>
             )}
           </div>
-          <input hidden type="file" accept="audio/*,.mp3,.flac,.m4a,.wav,.ogg,.aac" ref={picker}
+          <input hidden multiple type="file" accept="audio/*,.mp3,.flac,.m4a,.wav,.ogg,.aac" ref={picker}
             onChange={e => {
               setFiles(Array.from(e.target.files ?? []));
               e.target.value = '';
             }} />
-          <button disabled={!songs.length} onClick={() => pick(null)}
+          <button disabled={!progress && !missing.length}
+            onClick={() => progress ? job.current?.abort() : cacheOnline(missing)}
             className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl border border-sky-400/30 bg-sky-400/10 p-2.5 text-xs font-semibold text-sky-200">
-            <AudioWaveform size={16} /> 批量缓存声纹 · 选择本地音频
-            （{songs.filter(s => fingerprintedMids.has(s.mid)).length}/{songs.length}）
+            <AudioWaveform size={16} className="shrink-0" />
+            <span className="truncate">{progress ? '停止缓存 · ' + progress :
+              `联网缓存整曲声纹（已存 ${songs.length - missing.length}/${songs.length}）`}</span>
           </button>
+          {summary && <p role="status" className="text-xs mt-2 text-amber-300">{summary}</p>}
+          <p className="mt-2 text-[11px] text-slate-400">
+            逐首读取公开音源，只存声纹，建议使用 Wi-Fi。无整曲音源时可
+            <button disabled={!!progress} onClick={() => picker.current?.click()} className="text-sky-300 underline">选用本地音频</button>。
+          </p>
         </div>
-        {files.length > 0 && <FingerprintImport single={!!target} files={files} songs={target ? [target] : songs}
+        {files.length > 0 && <FingerprintImport single={false} files={files} songs={songs}
           existing={fingerprintedMids} onSaved={onFingerprintSaved} onClose={() => setFiles([])} />}
 
         {/* Search & Offline Filter */}
@@ -359,10 +390,10 @@ export const PlaylistDetailView: React.FC<Props> = ({
                     )}
                   </div>
                 </button>
-                <button onClick={() => pick(song)} title={song.name + ' · 指定声纹音源'}
+                <button disabled={!!progress} onClick={() => cacheOnline([song], true)} title={song.name + ' · 联网缓存整曲声纹'}
                   className={`shrink-0 rounded-xl px-2 py-3 text-[11px] ${fingerprintedMids.has(song.mid) ? 'text-sky-300 bg-sky-400/10' : 'text-slate-400 bg-slate-900'}`}>
                   <AudioWaveform className="mx-auto mb-1" size={16} />
-                  {fingerprintedMids.has(song.mid) ? '更新声纹' : '加声纹'}
+                  {fingerprintedMids.has(song.mid) ? '更新声纹' : '缓存声纹'}
                 </button>
                 </div>
               );

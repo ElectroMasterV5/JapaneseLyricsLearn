@@ -5,6 +5,7 @@ export interface NativeHttpOptions {
   method?: 'GET' | 'POST';
   headers?: Record<string, string>;
   body?: string;
+  audio?: boolean;
 }
 
 export interface NativeHttpResponse {
@@ -23,7 +24,7 @@ interface QQMusicNativePlugin {
   httpRequest(options: NativeHttpOptions): Promise<NativeHttpResponse>;
   openMusicLink(options: { url: string }): Promise<void>;
   openInQQMusic(options: { songMid: string; songId: number }): Promise<{ openedApp: boolean }>;
-  recordMicPcm16k(options: { durationMs: number }): Promise<NativeMicCaptureResult>;
+  recordMicPcm16k(options: { durationMs: number; fullTrack?: boolean }): Promise<NativeMicCaptureResult>;
   stopMicRecording(): Promise<void>;
 }
 
@@ -50,9 +51,10 @@ export async function proxyHttpRequest(options: NativeHttpOptions): Promise<Nati
         method,
         headers,
         body: options.body,
+        audio: options.audio,
       });
     } catch (error) {
-      if (headers.Authorization) throw error;
+      if (headers.Authorization || options.audio) throw error;
       const res = await CapacitorHttp.request({
         url: options.url,
         method,
@@ -78,6 +80,7 @@ export async function proxyHttpRequest(options: NativeHttpOptions): Promise<Nati
       method,
       headers,
       body: options.body,
+      audio: options.audio,
     }),
   });
 

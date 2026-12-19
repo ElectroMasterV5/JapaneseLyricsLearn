@@ -235,6 +235,22 @@ export async function saveLocalFingerprint(
   });
 }
 
+export async function visitFingerprints(visit: (fp: LocalSongFingerprintRecord) => void) {
+  const db = await openDb();
+  return new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(STORE_FINGERPRINTS, 'readonly');
+    const req = tx.objectStore(STORE_FINGERPRINTS).openCursor();
+    req.onsuccess = () => {
+      const cursor = req.result;
+      if (!cursor) return;
+      visit(cursor.value);
+      cursor.continue();
+    };
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error);
+  });
+}
+
 export async function deleteLocalFingerprint(songMid: string): Promise<void> {
   const db = await openDb();
   return new Promise((resolve, reject) => {

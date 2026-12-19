@@ -50,13 +50,13 @@ export async function cancelAmbientMicCapture(): Promise<void> {
  * Capture `durationMs` (default 4200ms) of 16000 Hz mono signed-16-bit PCM from the microphone,
  * returning both the PCM samples and the exact `performance.now()` timestamp when recording started!
  */
-export async function captureAmbientMic16k(durationMs = 4200): Promise<{
+export async function captureAmbientMic16k(durationMs = 4200, signal?: AbortSignal): Promise<{
   samples16k: Int16Array;
   recordStartPerfMs: number;
 }> {
   if (Capacitor.isNativePlatform()) {
     const preCallMs = performance.now();
-    const res = await QQMusicNative.recordMicPcm16k({ durationMs });
+    const res = await QQMusicNative.recordMicPcm16k({ durationMs, fullTrack: durationMs > 10000 });
     // Anchor start time cleanly using native captureDurationMs so any permission dialog wait time is excluded!
     const afterCallMs = performance.now();
     const recordStartPerfMs = afterCallMs - (res.captureDurationMs || durationMs);
@@ -86,16 +86,22 @@ export async function captureAmbientMic16k(durationMs = 4200): Promise<{
     },
   });
 
+  if (signal?.aborted) {
+    stream.getTracks().forEach(t => t.stop());
+    throw new Error('CANCELLED');
+  }
   const recordStartPerfMs = performance.now();
-  const audioCtx = new AudioContext();
+  const audioCtx = new AudioContext({ sampleRate: 16000 });
   const source = audioCtx.createMediaStreamSource(stream);
   const processor = audioCtx.createScriptProcessor(4096, 1, 1);
   const chunks: Float32Array[] = [];
 
   return new Promise((resolve, reject) => {
     let finished = false;
+    let timer: number;
 
     const cleanup = () => {
+      window.clearTimeout(timer);
       try {
         processor.disconnect();
         source.disconnect();
@@ -123,7 +129,7 @@ export async function captureAmbientMic16k(durationMs = 4200): Promise<{
     source.connect(processor);
     processor.connect(audioCtx.destination);
 
-    window.setTimeout(() => {
+    timer = window.setTimeout(() => {
       if (finished) return;
       finished = true;
       const sr = audioCtx.sampleRate;
@@ -212,10 +218,11 @@ export async function recognizeAmbientSongOnline(
  */
 export async function buildFingerprintFromAudioFile(
   file: File,
-  meta: { songMid: string; songName: string; singer: string }
+  meta: { songMid: string; songName: string; singer: string },
+  expectedSec?: number
 ): Promise<LocalSongFingerprintRecord> {
   const arrayBuf = await file.arrayBuffer();
-  const tempCtx = new AudioContext();
+  const tempCtx = new AudioContext({ sampleRate: 16000 });
   let decoded: AudioBuffer;
   try {
     decoded = await tempCtx.decodeAudioData(arrayBuf);
@@ -223,6 +230,9 @@ export async function buildFingerprintFromAudioFile(
     await tempCtx.close().catch(() => {});
   }
 
+  if (expectedSec && Math.abs(decoded.duration - expectedSec) > 3) {
+    throw new Error('音源时长不符，可能是试听版');
+  }
   const targetLength = Math.ceil(decoded.duration * 16000);
   const offlineCtx = new OfflineAudioContext(1, targetLength, 16000);
   const src = offlineCtx.createBufferSource();
@@ -234,7 +244,26 @@ export async function buildFingerprintFromAudioFile(
   const monoFloat = rendered.getChannelData(0);
   const s16 = downsampleFloat32ToInt16At16k(monoFloat, 16000);
 
-  const fp = createLocalSongFingerprint(meta, s16);
+  return fingerprintInBackground(meta, s16);
+}
+
+export async function fingerprintInBackground(
+  meta: { songMid: string; songName: string; singer: string }, s16: Int16Array
+): Promise<LocalSongFingerprintRecord> {
+  // Full-length FFTs must not interrupt the lyric animation or the stop button.
+  const fp = typeof Worker === 'undefined' ? createLocalSongFingerprint(meta, s16) :
+    await new Promise<LocalSongFingerprintRecord>((resolve, reject) => {
+      const worker = new Worker(new URL('../utils/fingerprint.worker.ts', import.meta.url), { type: 'module' });
+      worker.onmessage = event => {
+        worker.terminate();
+        resolve(event.data);
+      };
+      worker.onerror = () => {
+        worker.terminate();
+        reject(new Error('整曲声纹提取失败'));
+      };
+      worker.postMessage({ meta, samples: s16 }, [s16.buffer]);
+    });
   if (!fp.hashCount) throw new Error('未提取到有效声纹，请换用清晰的音频');
   return fp;
 }
