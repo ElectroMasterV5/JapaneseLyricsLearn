@@ -129,7 +129,7 @@ export function extractDisstidFromString(text: string): string | null {
  */
 export async function resolvePlaylistDisstid(
   input: string,
-  auth?: AuthConfig
+  _auth?: AuthConfig
 ): Promise<number> {
   const direct = extractDisstidFromString(input);
   if (direct) return Number(direct);
@@ -144,7 +144,7 @@ export async function resolvePlaylistDisstid(
   const resp = await activeTransport({
     url: shareUrl,
     method: 'GET',
-    headers: buildAuthHeaders(auth),
+    headers: {},
   });
 
   const fromFinalUrl = extractDisstidFromString(resp.finalUrl || '');
@@ -188,6 +188,7 @@ function mapRawSong(raw: Record<string, unknown>): SongItem | null {
     mid: mid || `id_${id}`,
     id,
     name,
+    originalName: raw.name ? decodeHtmlEntities(String(raw.name)).trim() : undefined,
     subtitle,
     singer: singers || '未知歌手',
     albumName,
@@ -198,6 +199,7 @@ function mapRawSong(raw: Record<string, unknown>): SongItem | null {
 
 export function getAlbumCoverUrl(albumMid?: string): string {
   if (!albumMid) return '';
+  if (/^https:\/\//.test(albumMid)) return albumMid;
   return `https://y.gtimg.cn/music/photo_new/T002R300x300M000${albumMid}.jpg`;
 }
 

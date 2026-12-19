@@ -3,6 +3,7 @@ export interface SongItem {
   id: number;
   name: string;
   subtitle?: string;
+  originalName?: string;
   singer: string;
   albumName: string;
   albumMid: string;
@@ -71,7 +72,7 @@ export interface PlaylistRecord {
   songs: SongItem[];
   importedAt: number;
   syncedAt: number;
-  sourceType: 'link' | 'cookie' | 'uin' | 'demo';
+  sourceType: 'link' | 'cookie' | 'uin' | 'demo' | 'spotify' | 'netease' | 'apple';
 }
 
 export interface UserPlaylistBrief {

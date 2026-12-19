@@ -32,7 +32,7 @@ import {
   getLocalFingerprint,
   saveLocalFingerprint,
 } from '../services/db';
-import { launchQQMusicSong } from '../services/nativeBridge';
+import { openSong, providers, songProvider } from '../services/music';
 import { LYRIC_COLORS } from '../types/models';
 import type {
   CachedLyricRecord,
@@ -524,11 +524,11 @@ export const LyricReaderView: React.FC<Props> = ({
 
             <button
               type="button"
-              onClick={() => launchQQMusicSong(record.songMid, record.songId)}
+              onClick={() => openSong(record.songMid, record.songId).catch(() => onNotify('无法打开音乐应用或浏览器', 'err'))}
               className="shrink-0 flex items-center gap-1 rounded-full bg-emerald-500 hover:bg-emerald-400 active:scale-95 text-slate-950 font-semibold px-3 py-1.5 text-xs shadow-sm transition"
             >
               <ExternalLink className="w-3.5 h-3.5" />
-              QQ音乐
+              {providers[songProvider(record.songMid)]}
             </button>
           </div>
 

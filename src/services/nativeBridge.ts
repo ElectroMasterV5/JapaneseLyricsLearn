@@ -21,6 +21,7 @@ export interface NativeMicCaptureResult {
 
 interface QQMusicNativePlugin {
   httpRequest(options: NativeHttpOptions): Promise<NativeHttpResponse>;
+  openMusicLink(options: { url: string }): Promise<void>;
   openInQQMusic(options: { songMid: string; songId: number }): Promise<{ openedApp: boolean }>;
   recordMicPcm16k(options: { durationMs: number }): Promise<NativeMicCaptureResult>;
   stopMicRecording(): Promise<void>;
@@ -50,7 +51,8 @@ export async function proxyHttpRequest(options: NativeHttpOptions): Promise<Nati
         headers,
         body: options.body,
       });
-    } catch {
+    } catch (error) {
+      if (headers.Authorization) throw error;
       const res = await CapacitorHttp.request({
         url: options.url,
         method,
@@ -83,6 +85,14 @@ export async function proxyHttpRequest(options: NativeHttpOptions): Promise<Nati
     throw new Error(`本地代理解析请求失败 (HTTP ${resp.status})`);
   }
   return (await resp.json()) as NativeHttpResponse;
+}
+
+export async function launchExternalSong(url: string) {
+  if (Capacitor.isNativePlatform()) {
+    await QQMusicNative.openMusicLink({ url });
+  } else {
+    window.open(url, '_blank', 'noopener,noreferrer');
+  }
 }
 
 export async function launchQQMusicSong(songMid: string, songId: number): Promise<void> {

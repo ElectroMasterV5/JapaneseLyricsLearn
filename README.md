@@ -6,7 +6,7 @@
 
 汉字上方看假名，逐句对照中文和罗马音。横过手机，下一句提前出现在屏幕另一侧。
 
-[![下载 APK](https://img.shields.io/badge/下载_APK-v1.2-10b981?style=for-the-badge&logo=android&logoColor=white)](https://github.com/ElectroMasterV5/JapaneseLyricsLearn/raw/refs/heads/main/KanaLyric-QQMusic-v1.2.apk)
+[![下载 APK](https://img.shields.io/badge/下载_APK-v1.2-10b981?style=for-the-badge&logo=android&logoColor=white)](https://github.com/ElectroMasterV5/JapaneseLyricsLearn/releases/download/v1.2/KanaLyric-QQMusic-v1.2.apk)
 ![Android 8.0 及以上](https://img.shields.io/badge/Android-8.0%2B-334155?style=for-the-badge)
 [![Android 构建](https://github.com/ElectroMasterV5/JapaneseLyricsLearn/actions/workflows/build-apk.yml/badge.svg)](https://github.com/ElectroMasterV5/JapaneseLyricsLearn/actions/workflows/build-apk.yml)
 
@@ -16,9 +16,24 @@
 
 </div>
 
+## 多平台支持（v1.3 开发版）
+
+上方下载按钮指向已发布的 v1.2。以下新增入口在 v1.3 源码中，构建步骤见[开发指南](CONTRIBUTING.md)。
+
+| 平台 | 搜索与单曲 | 歌单导入与同步 |
+| --- | --- | --- |
+| QQ 音乐 | 搜索歌曲，读取原文、演唱假名与翻译 | 歌单链接、ID 或 QQ 账号 |
+| 网易云音乐 | 搜索或粘贴 music.163.com 单曲链接，优先读取网易云歌词 | 公开歌单完整链接，以实际返回的曲目为准 |
+| Apple Music | 搜索日本区曲库，或粘贴带地区的单曲链接 | 公开目录歌单，需要 Developer Token |
+| Spotify | 粘贴 open.spotify.com 单曲链接，按标题手选歌词版本。曲库搜索需要 Access Token | 完整歌单链接，需要有读取权限的 Access Token |
+
+在「搜索歌曲」中切换平台，或在「歌单链接」中粘贴完整网址。Apple Music 和 Spotify 通过曲目信息匹配 QQ 音乐歌词，网易云缺少歌词时也会尝试匹配。平台音频由原播放器播放。部分版本、地区或受限歌单可能无法匹配或读取。
+
+**平台授权**可在「歌单链接」中展开。请使用自己已有的 [Apple Music 开发者令牌](https://developer.apple.com/documentation/applemusicapi) 或 [Spotify 访问令牌](https://developer.spotify.com/documentation/web-api/concepts/authorization)，不要输入客户端密钥或私钥。令牌仅保存在本次运行的内存中，不写入本地备份。浏览器预览时请求通过本地开发代理转发，请仅在可信环境下使用。
+
 ## 开始跟唱
 
-1. **选一首歌。** [下载 v1.2 安装包](https://github.com/ElectroMasterV5/JapaneseLyricsLearn/raw/refs/heads/main/KanaLyric-QQMusic-v1.2.apk) 后打开应用，搜索歌名、歌手，或粘贴 QQ 音乐歌单链接。第一次使用也可以在「歌单链接」中试用日漫歌单示例。
+1. **选一首歌。** [下载 v1.2 安装包](https://github.com/ElectroMasterV5/JapaneseLyricsLearn/releases/download/v1.2/KanaLyric-QQMusic-v1.2.apk) 后打开应用，搜索歌名、歌手，或粘贴 QQ 音乐歌单链接。第一次使用也可以在「歌单链接」中试用日漫歌单示例。
 2. **先读一遍。** 打开「假名注音」「中文译文」或「罗马音」。遇到特殊唱法，点汉字修改读音，可只改一处，也可应用到整首歌。
 3. **跟着音乐唱。** 用 QQ 音乐或其他播放器播放歌曲。点歌词左侧的时间戳从某句开始，或在外放音乐时点「听音对轨」。底部按钮可调整跟读速度和前后半秒的偏差。
 4. **切到 KTV。** 两行歌词交替更新，唱完的一行换成下一句。在「Aa / 声纹」里挑选六种跟唱颜色、三种阅读背景，调整字号和行距。横屏时请开启系统自动旋转。
@@ -54,7 +69,7 @@
 
 **哪些功能会联网？**
 
-搜索、导入歌单和获取歌词会访问 QQ 音乐。登录信息保存在设备上，访问需要登录的内容时会用于 QQ 音乐请求。首页听歌识曲和歌词页本地匹配失败后的在线识别会向 Shazam 发送音频指纹。需要完全离线时，可提前缓存并关闭网络。
+搜索和导入会访问对应平台。跨平台匹配歌词时，歌曲名和歌手名会发送到 QQ 音乐。登录信息保存在设备上，访问需要登录的内容时会用于 QQ 音乐请求。首页听歌识曲和歌词页本地匹配失败后的在线识别会向 Shazam 发送音频指纹。需要完全离线时，可提前缓存并关闭网络。
 
 <details>
 <summary><b>安装包校验与更新注意事项</b></summary>

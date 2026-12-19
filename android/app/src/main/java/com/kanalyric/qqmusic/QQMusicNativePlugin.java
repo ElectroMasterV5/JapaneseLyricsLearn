@@ -208,6 +208,13 @@ public class QQMusicNativePlugin extends Plugin {
                             break;
                         }
                         URL nextUrl = new URL(urlObj, location);
+                        if (headers.has("Authorization") || (headers.has("Cookie") &&
+                            (!urlObj.getHost().equalsIgnoreCase(nextUrl.getHost()) ||
+                             !urlObj.getProtocol().equalsIgnoreCase(nextUrl.getProtocol()) ||
+                             urlObj.getPort() != nextUrl.getPort()))) {
+                            call.reject("Refused authenticated redirect");
+                            return;
+                        }
                         currentUrl = nextUrl.toString();
                         if (status == HttpURLConnection.HTTP_SEE_OTHER || status == HttpURLConnection.HTTP_MOVED_TEMP) {
                             currentMethod = "GET";
@@ -251,6 +258,25 @@ public class QQMusicNativePlugin extends Plugin {
                 }
             }
         });
+    }
+
+    @PluginMethod
+    public void openMusicLink(PluginCall call) {
+        Uri link = Uri.parse(call.getString("url", ""));
+        String host = link.getHost();
+        if (!"https".equals(link.getScheme()) || !("music.163.com".equals(host) ||
+                "music.apple.com".equals(host) || "open.spotify.com".equals(host))) {
+            call.reject("Unsupported music link");
+            return;
+        }
+        try {
+            Intent intent = new Intent(Intent.ACTION_VIEW, link);
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(intent);
+            call.resolve();
+        } catch (ActivityNotFoundException e) {
+            call.reject("No music app or browser available", e);
+        }
     }
 
     @PluginMethod

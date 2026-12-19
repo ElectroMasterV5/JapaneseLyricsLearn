@@ -19,6 +19,7 @@ import {
   Zap,
 } from 'lucide-react';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { importMusic, loadPlaylist, musicLyrics, providers, searchMusic, songProvider, type Provider, type Tokens } from './services/music';
 import { CategoryDetailView } from './components/CategoryDetailView';
 import { CategoryPickerModal } from './components/CategoryPickerModal';
 import { CookieAuthModal } from './components/CookieAuthModal';
@@ -56,10 +57,8 @@ import {
 } from './services/db';
 import {
   fetchQQPlaylist,
-  fetchQQSongLyrics,
   fetchUserPlaylists,
   getAlbumCoverUrl,
-  resolvePlaylistDisstid,
   searchQQSongs,
 } from './services/qqmusic';
 import type {
@@ -111,6 +110,10 @@ export function App() {
   const [offlineSearch, setOfflineSearch] = useState('');
 
   // Online Search State
+  const [provider, setProvider] = useState<Provider>('qq');
+  // Keep platform credentials in memory only.
+  const [tokens, setTokens] = useState<Tokens>({ apple: '', spotify: '' });
+  const [candidates, setCandidates] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<SongItem[]>([]);
   const [searchPage, setSearchPage] = useState(1);
@@ -264,7 +267,7 @@ export function App() {
         return existing;
       }
 
-      const { rawLyric, rawTrans } = await fetchQQSongLyrics(song, auth);
+      const { rawLyric, rawTrans } = await musicLyrics(song, auth);
       const preservedCustom = existing?.customReadings ?? {};
       const annotated = await buildAnnotatedLyrics(rawLyric, rawTrans, preservedCustom);
 
@@ -389,10 +392,14 @@ export function App() {
     setIsSearching(true);
     setHasSearchedOnce(true);
     try {
-      const res = await searchQQSongs(q, nextPage, 25, auth);
-      setSearchResults((prev) =>
-        nextPage === 1 ? res.songs : [...prev, ...res.songs]
-      );
+      if (nextPage === 1) {
+        setSearchResults([]);
+        setSearchHasMore(false);
+      }
+      const res = await searchMusic(provider, q, nextPage, auth, tokens);
+      setCandidates('candidates' in res && !!res.candidates);
+      setSearchResults(prev => nextPage === 1 ? res.songs :
+        [...new Map([...prev, ...res.songs].map(song => [song.mid, song])).values()]);
       setSearchPage(nextPage);
       setSearchHasMore(res.hasMore);
       if (nextPage === 1 && res.songs.length === 0) {
@@ -468,20 +475,20 @@ export function App() {
   const handleImportByLink = async (demo = false) => {
     const target = linkInput.trim();
     if (!demo && !target) {
-      showToast('请先输入或粘贴 QQ 音乐歌单分享链接 / 歌单 ID', 'err');
+      showToast('请粘贴歌单链接或输入 QQ 音乐歌单 ID', 'err');
       return;
     }
 
     setIsImportingLink(true);
     try {
-      const pl = demo ? await fetchDemoPlaylist() : await fetchQQPlaylist({
-        disstid: await resolvePlaylistDisstid(target, auth), sourceType: 'link',
-      }, auth);
+      const pl = demo ? await fetchDemoPlaylist() : await importMusic(target, auth, tokens);
       await savePlaylist(pl);
       await refreshLocalState();
       setLinkInput('');
       setHomeSection('playlists');
-      showToast(`已导入歌单「${pl.title}」（共 ${pl.songs.length} 首）`);
+      showToast(pl.songCount > pl.songs.length
+        ? `已导入 ${pl.songs.length}/${pl.songCount} 首，部分歌曲不可用或重复`
+        : `已导入歌单「${pl.title}」（共 ${pl.songs.length} 首）`);
       navigateToPlaylist(pl.id);
     } catch (err) {
       showToast(err instanceof Error ? err.message : '导入歌单失败', 'err');
@@ -643,14 +650,21 @@ export function App() {
     if (!activePlaylist) return;
     setIsSyncingPlaylist(true);
     try {
-      const updated = activePlaylist.sourceType === 'demo' ? await fetchDemoPlaylist() : await fetchQQPlaylist(
-        {
+      let updated: PlaylistRecord;
+      if (activePlaylist.sourceType === 'demo') {
+        updated = await fetchDemoPlaylist();
+      } else if (['netease', 'apple', 'spotify'].includes(activePlaylist.sourceType)) {
+        updated = await loadPlaylist(activePlaylist.id, tokens);
+      } else {
+        updated = await fetchQQPlaylist({
           disstid: activePlaylist.disstid,
           dirid: activePlaylist.dirid,
           sourceType: activePlaylist.sourceType,
-        },
-        auth
-      );
+        }, auth);
+      }
+      if (updated.songs.length < activePlaylist.songs.length && updated.songCount > updated.songs.length) {
+        throw new Error('平台仅返回部分歌曲，已保留原有歌单');
+      }
       updated.importedAt = activePlaylist.importedAt;
       await savePlaylist(updated);
       await refreshLocalState();
@@ -738,7 +752,7 @@ export function App() {
               const refreshed = await fetchAndCacheSong(activeSongItem, true);
               setActiveLyric(refreshed);
               await refreshLocalState();
-              showToast('已重新从 QQ 音乐同步歌词（保留了你的自定义读音）');
+              showToast('已重新同步歌词（保留了你的自定义读音）');
             } catch (err) {
               showToast(err instanceof Error ? err.message : '刷新歌词失败', 'err');
             } finally {
@@ -962,9 +976,49 @@ export function App() {
               }`}
             >
               <UserCheck className="w-3.5 h-3.5" />
-              我的歌单
+              QQ 账号
             </button>
           </div>
+
+          {topToolTab !== 'account' && <div className="space-y-2">
+            {topToolTab === 'search' && (
+              <div className="flex gap-1.5 text-xs flex-wrap" aria-label="搜索平台">
+                {(Object.keys(providers) as Provider[]).map(key => (
+                  <button key={key} disabled={isSearching} aria-pressed={provider === key}
+                    onClick={() => {
+                      setProvider(key);
+                      setSearchResults([]);
+                      setSearchHasMore(false);
+                      setHasSearchedOnce(false);
+                    }}
+                    className={`px-2.5 py-2 rounded-lg border font-medium ${provider === key
+                      ? 'bg-emerald-400/15 text-emerald-300 border-emerald-400/50'
+                      : 'text-slate-300 border-slate-700'}`}>{providers[key]}</button>
+                ))}
+              </div>
+            )}
+            <p className="text-[11px] leading-relaxed text-slate-400">
+              {topToolTab === 'link' ? '自动识别 QQ 音乐、网易云、Apple Music 和 Spotify。请粘贴完整歌单网址。'
+                : provider === 'apple' ? '搜索日本区曲库，或粘贴 Apple Music 单曲链接。按歌曲信息匹配 QQ 音乐歌词。'
+                : provider === 'spotify' ? '直接粘贴 Spotify 单曲链接可按标题查找 QQ 音乐候选。搜索 Spotify 曲库需令牌，歌词由 QQ 音乐匹配。'
+                : provider === 'netease' ? '搜索网易云或粘贴单曲网址，优先读取网易云原文与翻译。'
+                : '输入歌曲名或歌手。也可粘贴其他平台的单曲网址。'}
+            </p>
+            {(topToolTab === 'link' || provider === 'spotify' || tokens.spotify || tokens.apple) &&
+              <details className="text-xs text-slate-400">
+                <summary className="cursor-pointer text-sky-300 py-1">平台授权 · Spotify 搜索和歌单 / Apple Music 歌单</summary>
+                <p className="py-2 leading-relaxed">仅在本次运行期间使用，关闭应用后需重新填写。请勿输入密码、Client Secret 或私钥。部分歌单受账号权限限制。</p>
+                {(['spotify', 'apple'] as const).map(key => (
+                  <label key={key} className="block my-2">
+                    {key === 'apple' ? 'Apple Music Developer Token' : 'Spotify Access Token'}
+                    <input type="password" autoComplete="off" spellCheck={false}
+                      className="block mt-1 rounded-lg bg-slate-950 p-2 w-full text-slate-100"
+                      value={tokens[key]} onChange={e => setTokens({ ...tokens, [key]: e.target.value.trim() })} />
+                  </label>
+                ))}
+                <button onClick={() => setTokens({ apple: '', spotify: '' })} className="text-amber-300 py-1">清空本次授权</button>
+              </details>}
+          </div>}
 
           {/* TAB 1: Online Song Search + Save to Custom Category */}
           {topToolTab === 'search' && (
@@ -981,8 +1035,9 @@ export function App() {
                   <input
                     type="text"
                     value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="搜日语歌名、歌手、动漫（如 YOASOBI / アイドル）..."
+                    disabled={isSearching}
+                    onChange={(e) => { setSearchQuery(e.target.value); setSearchHasMore(false); }}
+                    placeholder="歌名、歌手或单曲链接"
                     className="w-full rounded-xl bg-slate-950 border border-slate-800 pl-9 pr-3 py-2.5 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-emerald-500"
                   />
                 </div>
@@ -1006,7 +1061,7 @@ export function App() {
                   <button
                     key={tag}
                     type="button"
-                    onClick={() => handleRunSearch(tag, 1)}
+                    disabled={isSearching} onClick={() => handleRunSearch(tag, 1)}
                     className="shrink-0 rounded-full bg-slate-950 hover:bg-slate-800 border border-slate-800 px-2.5 py-1 text-[11px] text-slate-300 transition"
                   >
                     {tag}
@@ -1018,7 +1073,8 @@ export function App() {
               {searchResults.length > 0 && (
                 <div className="space-y-2 pt-1 max-h-96 overflow-y-auto pr-0.5">
                   <div className="flex items-center justify-between text-[11px] text-slate-400 px-1">
-                    <span>点击歌曲直接看假名歌词；点右侧文件夹存入自建分类离线保存</span>
+                    <span>{candidates ? 'Spotify 仅返回标题，请选择正确的 QQ 音乐版本' :
+                      providers[songProvider(searchResults[0].mid)] + ' · 点击歌曲查看歌词，点文件夹收藏'}</span>
                     <button
                       type="button"
                       onClick={() => {
@@ -1143,7 +1199,7 @@ export function App() {
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') handleImportByLink();
                   }}
-                  placeholder="粘贴 QQ 音乐歌单分享链接、短链或歌单 ID..."
+                  placeholder="粘贴歌单链接或 QQ 歌单 ID"
                   className="flex-1 min-w-0 rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-emerald-500"
                 />
                 <button
@@ -1171,13 +1227,13 @@ export function App() {
                 ) : (
                   <>
                     <Plus className="w-4 h-4" />
-                    导入 QQ 音乐歌单
+                    导入歌单
                   </>
                 )}
               </button>
 
               <div className="flex items-center justify-between pt-0.5 text-[11px] text-slate-400">
-                <span>支持分享口令文字、短链接、私密链接（配 Cookie）</span>
+                <span>QQ 音乐支持分享口令和短链</span>
                 <button
                   type="button"
                   disabled={isImportingLink}
@@ -1244,7 +1300,7 @@ export function App() {
                     const already = playlists.some(
                       (p) =>
                         (bp.tid > 0 && p.disstid === bp.tid) ||
-                        (!bp.tid && p.dirid === bp.dirid)
+                        (!bp.tid && bp.dirid != null && p.dirid === bp.dirid)
                     );
                     const isBusy = importingBriefKey === key;
 
@@ -1319,7 +1375,7 @@ export function App() {
             }`}
           >
             <ListMusic className="w-4 h-4" />
-            QQ歌单 ({playlists.length})
+            歌单 ({playlists.length})
           </button>
 
           <button
@@ -1417,10 +1473,10 @@ export function App() {
             <div className="rounded-2xl bg-slate-900/40 border border-dashed border-slate-800 py-14 px-6 text-center space-y-2">
               <Music2 className="w-10 h-10 text-slate-600 mx-auto" />
               <p className="text-sm font-medium text-slate-300">
-                还没有导入的 QQ 音乐歌单
+                还没有导入的歌单
               </p>
               <p className="text-xs text-slate-500 max-w-sm mx-auto leading-relaxed">
-                切换到上方「歌单链接」粘贴任意 QQ 音乐歌单链接（或点击「试一试日漫歌单示例」），即可整单批量离线保存假名与翻译。
+                切换到上方「歌单链接」粘贴支持平台的歌单链接（或点击「试一试日漫歌单示例」），即可整单批量离线保存假名与翻译。
               </p>
             </div>
           ) : (
@@ -1454,7 +1510,8 @@ export function App() {
                         {pl.title}
                       </h3>
                       <p className="text-xs text-slate-400 truncate mt-0.5">
-                        {pl.creator} · 共 {pl.songs.length} 首
+                        {providers[songProvider(pl.songs[0]?.mid || '')]} · {pl.creator} · {pl.songs.length} 首
+                        {pl.songCount > pl.songs.length ? '（平台共 ' + pl.songCount + ' 首）' : ''}
                       </p>
                       <div className="mt-1.5 flex items-center gap-2">
                         <span
